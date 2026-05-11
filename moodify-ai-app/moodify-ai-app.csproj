@@ -177,12 +177,30 @@
     <Content Include="Scripts\WebForms\WebParts.js" />
     <Content Include="Scripts\WebForms\WebUIValidation.js" />
     <Content Include="Pages\Site\Site.Master" />
+    <Content Include="Pages\Auth\Login.aspx" />
+    <Content Include="Controllers\AuthController.ashx" />
     <Content Include="ViewSwitcher.ascx" />
     <Content Include="Web.config" />
     <Content Include="Bundle.config" />
     <Content Include="Pages\Site\Site.Mobile.Master" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="DTOs\ApiResponse\ApiResponse.cs" />
+    <Compile Include="Models\User.cs" />
+    <Compile Include="DTOs\Login\AuthResult.cs" />
+    <Compile Include="DTOs\Login\LoginRequest.cs" />
+    <Compile Include="Repositories\UserRepository.cs" />
+    <Compile Include="Services\AuthService.cs" />
+    <Compile Include="Controllers\AuthController.ashx.cs">
+      <DependentUpon>AuthController.ashx</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\Auth\Login.aspx.cs">
+      <DependentUpon>Login.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="Pages\Auth\Login.aspx.designer.cs">
+      <DependentUpon>Login.aspx</DependentUpon>
+    </Compile>
     <Compile Include="App_Start\BundleConfig.cs" />
     <Compile Include="Pages\About\About.aspx.cs">
       <DependentUpon>About.aspx</DependentUpon>
