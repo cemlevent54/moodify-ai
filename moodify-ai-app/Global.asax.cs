@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Web;
@@ -13,6 +13,13 @@ namespace moodify_ai_app
     {
         void Application_Start(object sender, EventArgs e)
         {
+            // Load .env variables
+            string envPath = Server.MapPath("~/.env");
+            Infrastructure.EnvReader.Load(envPath);
+
+            // Veritabanı bağlantısını test et ve logla
+            Infrastructure.DbConnectionHelper.TestConnection();
+
             // Code that runs on application startup
             RouteConfig.RegisterRoutes(RouteTable.Routes);
             BundleConfig.RegisterBundles(BundleTable.Bundles);
