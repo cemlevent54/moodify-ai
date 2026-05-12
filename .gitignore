@@ -5,3 +5,9 @@ packages/
 *.user
 .env
 **/App_Data/logs/
+example-ui/
+.vscode/
+.cursor/
+.agent/
+.claude/
+.codex/

@@ -1,0 +1,315 @@
+@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200');
+/* Global Styles and Font Setup */
+@font-face {
+    font-family: 'SpotifyMixUI';
+    /* Assuming you have the font file locally, adjust path as needed */
+    src: local('SpotifyMixUI'), local('Spotify Mix UI');
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: "SpotifyMixUI", "Poppins", sans-serif;
+}
+
+/* Ensure Material Icons are not overridden by the global font */
+.material-symbols-rounded {
+    font-family: 'Material Symbols Rounded' !important;
+}
+
+:root {
+    --text-color: #FFFFFF;
+    --icon-color: #ACACBE;
+    --icon-hover-bg: #5b5e71;
+    --placeholder-color: #dcdcdc;
+    
+    /* Backgrounds */
+    --outgoing-chat-bg: transparent; /* User bubble background handled separately */
+    --incoming-chat-bg: transparent; /* AI bubble background handled separately */
+    --outgoing-chat-border: transparent;
+    --incoming-chat-border: transparent;
+    
+    /* Sidebar / Layout */
+    --sidebar-bg: #000000;
+    --chat-bg: #121212; /* Spotify-like dark theme */
+    --bubble-user-bg: #1db954; /* Spotify Green for user */
+    --bubble-user-text: #ffffff;
+    --bubble-ai-bg: #282828;
+    --bubble-ai-text: #ffffff;
+    
+    --primary-btn-bg: #1db954;
+}
+
+body {
+    background: var(--chat-bg);
+    color: var(--text-color);
+    overflow: hidden; /* Layout prevents scrolling on body */
+}
+
+/* Layout Structure */
+.chat-layout {
+    display: flex;
+    height: 100vh;
+    width: 100vw;
+}
+
+/* Sidebar Styles */
+.sidebar {
+    width: 260px;
+    background-color: var(--sidebar-bg);
+    display: flex;
+    flex-direction: column;
+    padding: 10px;
+    border-right: 1px solid #282828;
+}
+
+.sidebar-header {
+    margin-bottom: 20px;
+}
+
+.new-chat-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: transparent;
+    border: 1px solid #555;
+    color: var(--text-color);
+    padding: 12px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-size: 1rem;
+    transition: background 0.3s ease;
+}
+
+.new-chat-btn:hover {
+    background: #2a2a2a;
+}
+
+.sidebar-history {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.history-title {
+    font-size: 0.8rem;
+    color: var(--icon-color);
+    margin-bottom: 10px;
+    padding-left: 10px;
+}
+
+.chat-list {
+    list-style: none;
+}
+
+.chat-list li a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    color: var(--text-color);
+    text-decoration: none;
+    border-radius: 6px;
+    transition: background 0.3s;
+}
+
+.chat-list li a:hover {
+    background: #2a2a2a;
+}
+
+/* Chat Area Styles */
+.chat-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background: var(--chat-bg);
+}
+
+.chat-container {
+    flex: 1;
+    overflow-y: auto;
+    padding-bottom: 120px; /* Space for input */
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #555; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #888; }
+
+/* Default Screen */
+.default-text {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    height: 100%;
+    text-align: center;
+    color: var(--icon-color);
+}
+.default-text h1 { font-size: 3rem; color: var(--text-color); }
+
+/* Chat Bubbles Container */
+.chat-container .chat {
+    padding: 20px 15%;
+    display: flex;
+    color: var(--text-color);
+}
+
+/* Align User to Right */
+.chat-container .chat.outgoing {
+    justify-content: flex-end;
+}
+.chat-container .chat.outgoing .chat-content {
+    flex-direction: row-reverse;
+}
+.chat-container .chat.outgoing .chat-details p {
+    background: var(--bubble-user-bg);
+    color: var(--bubble-user-text);
+    border-radius: 18px 18px 0px 18px;
+    padding: 12px 18px;
+}
+.chat-container .chat.outgoing img {
+    margin-left: 15px;
+    margin-right: 0;
+}
+
+/* Align AI to Left */
+.chat-container .chat.incoming {
+    justify-content: flex-start;
+}
+.chat-container .chat.incoming .chat-content {
+    flex-direction: row;
+}
+.chat-container .chat.incoming .chat-details p {
+    background: var(--bubble-ai-bg);
+    color: var(--bubble-ai-text);
+    border-radius: 18px 18px 18px 0px;
+    padding: 12px 18px;
+}
+.chat-container .chat.incoming img {
+    margin-right: 15px;
+    margin-left: 0;
+}
+
+.chat .chat-content {
+    display: flex;
+    max-width: 800px;
+    width: 100%;
+    align-items: flex-end; /* Align avatar and bubble to bottom */
+}
+
+.chat .chat-details {
+    display: flex;
+    align-items: flex-end;
+    max-width: 100%;
+}
+
+.chat .chat-details img {
+    width: 35px;
+    height: 35px;
+    object-fit: cover;
+    border-radius: 50%;
+}
+
+.chat .chat-details p {
+    font-size: 1rem;
+    line-height: 1.5;
+    word-break: break-word;
+    white-space: pre-wrap;
+}
+
+/* Typing Animation */
+.typing-animation {
+    display: inline-flex;
+    padding: 12px 18px;
+    background: var(--bubble-ai-bg);
+    border-radius: 18px 18px 18px 0px;
+}
+.typing-animation .typing-dot {
+    height: 6px;
+    width: 6px;
+    border-radius: 50%;
+    margin: 0 3px;
+    background: var(--icon-color);
+    animation: animateDots 1.5s var(--delay) ease-in-out infinite;
+}
+@keyframes animateDots {
+    0%, 44% { transform: translateY(0px); }
+    28% { transform: translateY(-4px); }
+    44% { opacity: 0.2; }
+}
+
+/* Typing Container (Input Area) */
+.typing-container {
+    position: absolute;
+    bottom: 0;
+    width: 100%;
+    display: flex;
+    padding: 20px;
+    justify-content: center;
+    background: linear-gradient(180deg, transparent, var(--chat-bg) 30%);
+}
+
+.typing-container .typing-content {
+    display: flex;
+    max-width: 800px;
+    width: 100%;
+    background: #282828;
+    border-radius: 12px;
+    padding: 5px;
+    align-items: flex-end;
+}
+
+.typing-textarea {
+    width: 100%;
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+}
+
+.typing-textarea textarea {
+    width: 100%;
+    background: transparent;
+    border: none;
+    color: var(--text-color);
+    padding: 15px 50px 15px 15px;
+    font-size: 1rem;
+    resize: none;
+    height: 55px;
+    max-height: 200px;
+    outline: none;
+}
+
+#send-btn {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    background: var(--primary-btn-bg);
+    color: #fff;
+    border-radius: 8px;
+    padding: 8px;
+    cursor: pointer;
+    visibility: hidden;
+    transition: background 0.3s;
+}
+.typing-textarea textarea:valid ~ #send-btn {
+    visibility: visible;
+}
+#send-btn:hover {
+    background: #1ed760;
+}
+
+.typing-controls {
+    display: flex;
+    padding: 0 10px 10px 0;
+}
+.typing-controls span {
+    color: var(--icon-color);
+    cursor: pointer;
+    margin-left: 10px;
+}
+.typing-controls span:hover {
+    color: var(--text-color);
+}

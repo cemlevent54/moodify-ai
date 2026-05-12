@@ -14,17 +14,33 @@ namespace moodify_ai_app
             settings.AutoRedirectMode = RedirectMode.Permanent;
             routes.EnableFriendlyUrls(settings);
 
+            RegisterPageRoutes(routes);
+            RegisterApiRoutes(routes);
+        }
+
+        private static void RegisterPageRoutes(RouteCollection routes)
+        {
             // Varsayılan açılış sayfasını yeni klasöre yönlendiriyoruz
             routes.MapPageRoute("Default", "", "~/Pages/Default/Default.aspx");
-            
+
             // About ve Contact sayfaları için yönlendirmeler
             routes.MapPageRoute("About", "About", "~/Pages/About/About.aspx");
             routes.MapPageRoute("Contact", "Contact", "~/Pages/Contact/Contact.aspx");
-            
+
             // Login sayfası için yönlendirme
             routes.MapPageRoute("Login", "login", "~/Pages/Auth/Login.aspx");
 
+            // Chat UI Yönlendirmeleri
+            routes.MapPageRoute("ChatMain", "chat", "~/Pages/Chat.aspx");
+            routes.MapPageRoute("ChatNew", "chat/new-chat", "~/Pages/Chat.aspx");
+            routes.MapPageRoute("ChatDetail", "chat/{chatid}", "~/Pages/Chat.aspx");
+        }
+
+        private static void RegisterApiRoutes(RouteCollection routes)
+        {
             // API Endpoint'i için ASHX Handler'a Route
+
+            // POST /api/auth/login
             routes.Add(new Route("api/auth/login", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
         }
     }
