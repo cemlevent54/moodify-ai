@@ -1,45 +1,171 @@
-using NLog;
-using moodify_ai_app.Models;
-using moodify_ai_app.DTOs.Login;
-using moodify_ai_app.DTOs.ApiResponse;
-using moodify_ai_app.Repositories;
 using System;
+using NLog;
+using moodify_ai_app.Repositories;
+using BCrypt.Net;
 
 namespace moodify_ai_app.Services
 {
+    // C# 7+ DTO'larımızı bu dosya altında basitçe tanımlayalım (Eskilerini ezmek veya yönetmek yerine)
+    public class AuthResultDto
+    {
+        public string AccessToken { get; set; }
+        public string RefreshToken { get; set; }
+        public Guid UserId { get; set; }
+        public string Username { get; set; }
+    }
+
+    public class ApiResponse<T>
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; }
+        public T Data { get; set; }
+
+        public static ApiResponse<T> CreateSuccess(T data, string message = "")
+        {
+            return new ApiResponse<T> { Success = true, Data = data, Message = message };
+        }
+        
+        public static ApiResponse<T> CreateError(string message, T defaultData = default)
+        {
+            return new ApiResponse<T> { Success = false, Message = message, Data = defaultData };
+        }
+    }
+
     public class AuthService
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
         private readonly UserRepository _userRepository;
+        private readonly JwtService _jwtService;
 
         public AuthService()
         {
             _userRepository = new UserRepository();
+            _jwtService = new JwtService();
         }
 
-        public ApiResponse<AuthResult> Login(string username, string password)
+        public ApiResponse<AuthResultDto> Login(string identifier, string password)
         {
-            _logger.Info($"Login attempt for username: {username}");
+            _logger.Info($"Login attempt for: {identifier}");
 
-            var user = _userRepository.GetUserByUsername(username);
+            var userRecord = _userRepository.GetUserByUsernameOrEmail(identifier);
 
-            if (user == null)
+            if (userRecord == null)
             {
-                _logger.Warn($"Login failed. User not found: {username}");
-                return ApiResponse<AuthResult>.CreateError("Kullanıcı bulunamadı.", new AuthResult());
+                _logger.Warn($"Login failed. User not found: {identifier}");
+                return ApiResponse<AuthResultDto>.CreateError("Kullanıcı bulunamadı.");
             }
 
-            if (user.Password != password)
+            // BCrypt Hash Doğrulaması
+            bool isPasswordValid = false;
+            try
             {
-                _logger.Warn($"Login failed. Incorrect password for user: {username}");
-                return ApiResponse<AuthResult>.CreateError("Şifre hatalı.", new AuthResult());
+                isPasswordValid = BCrypt.Net.BCrypt.Verify(password, userRecord.Value.PasswordHash);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Şifre doğrulama sırasında bcrypt hatası.");
+                return ApiResponse<AuthResultDto>.CreateError("Kimlik doğrulama sistemi hatası.");
             }
 
-            string fakeToken = Guid.NewGuid().ToString();
-            var authResult = new AuthResult { Token = fakeToken };
+            if (!isPasswordValid)
+            {
+                _logger.Warn($"Login failed. Incorrect password for: {identifier}");
+                return ApiResponse<AuthResultDto>.CreateError("Şifre hatalı.");
+            }
+
+            // Token Üretimi
+            string accessToken = _jwtService.GenerateAccessToken(userRecord.Value.UserId, userRecord.Value.Username, userRecord.Value.Email);
+            string refreshToken = _jwtService.GenerateRefreshToken();
             
-            _logger.Info($"Login successful for user: {username}");
-            return ApiResponse<AuthResult>.CreateSuccess(authResult, "Giriş başarılı.");
+            // Refresh Token'ı DB'ye kaydet (7 gün geçerli)
+            DateTime expiry = DateTime.UtcNow.AddDays(7);
+            bool updated = _userRepository.UpdateRefreshToken(userRecord.Value.UserId, refreshToken, expiry);
+
+            if (!updated)
+            {
+                return ApiResponse<AuthResultDto>.CreateError("Oturum başlatılırken bir hata oluştu.");
+            }
+
+            var resultData = new AuthResultDto
+            {
+                AccessToken = accessToken,
+                RefreshToken = refreshToken,
+                UserId = userRecord.Value.UserId,
+                Username = userRecord.Value.Username
+            };
+            
+            _logger.Info($"Login successful for user: {userRecord.Value.Username}");
+            return ApiResponse<AuthResultDto>.CreateSuccess(resultData, "Giriş başarılı.");
+        }
+
+        public ApiResponse<bool> Register(string username, string email, string password, string fullName)
+        {
+            _logger.Info($"Register attempt for: {username} - {email}");
+            
+            // Basit Validasyonlar
+            if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+            {
+                return ApiResponse<bool>.CreateError("Tüm alanlar zorunludur.");
+            }
+
+            // Normalizasyon (Küçük/Büyük harf ve boşluk duyarlılığı için)
+            username = username.Trim();
+            email = email.Trim().ToLowerInvariant();
+
+            // Şifreyi Hashle
+            string hashedPassword = BCrypt.Net.BCrypt.HashPassword(password);
+
+            try
+            {
+                bool isCreated = _userRepository.CreateUser(username, email, hashedPassword, fullName);
+                if (isCreated)
+                {
+                    return ApiResponse<bool>.CreateSuccess(true, "Kayıt işlemi başarıyla tamamlandı.");
+                }
+                return ApiResponse<bool>.CreateError("Kayıt işlemi başarısız oldu.");
+            }
+            catch (Exception ex)
+            {
+                return ApiResponse<bool>.CreateError(ex.Message); // "Bu kullanıcı adı veya e-posta zaten kullanılıyor." tarzı mesajlar buraya düşer.
+            }
+        }
+
+        public ApiResponse<AuthResultDto> RefreshToken(string oldRefreshToken)
+        {
+            if (string.IsNullOrWhiteSpace(oldRefreshToken))
+            {
+                return ApiResponse<AuthResultDto>.CreateError("Refresh token bulunamadı.");
+            }
+
+            var userRecord = _userRepository.GetUserByRefreshToken(oldRefreshToken);
+            if (userRecord == null)
+            {
+                return ApiResponse<AuthResultDto>.CreateError("Geçersiz veya süresi dolmuş oturum. Lütfen tekrar giriş yapın.");
+            }
+
+            // Yeni Token Üretimi
+            string newAccessToken = _jwtService.GenerateAccessToken(userRecord.Value.UserId, userRecord.Value.Username, userRecord.Value.Email);
+            string newRefreshToken = _jwtService.GenerateRefreshToken();
+            
+            // Refresh Token'ı DB'de Yenile (Rotasyon - Güvenlik İçin)
+            DateTime expiry = DateTime.UtcNow.AddDays(7);
+            _userRepository.UpdateRefreshToken(userRecord.Value.UserId, newRefreshToken, expiry);
+
+            var resultData = new AuthResultDto
+            {
+                AccessToken = newAccessToken,
+                RefreshToken = newRefreshToken,
+                UserId = userRecord.Value.UserId,
+                Username = userRecord.Value.Username
+            };
+
+            return ApiResponse<AuthResultDto>.CreateSuccess(resultData, "Oturum yenilendi.");
+        }
+        
+        public ApiResponse<bool> Logout(Guid userId)
+        {
+            bool result = _userRepository.UpdateRefreshToken(userId, null, null);
+            return ApiResponse<bool>.CreateSuccess(result, "Çıkış yapıldı.");
         }
     }
 }

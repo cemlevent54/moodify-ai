@@ -14,18 +14,39 @@ namespace moodify_ai_app
             settings.AutoRedirectMode = RedirectMode.Permanent;
             routes.EnableFriendlyUrls(settings);
 
+            RegisterPageRoutes(routes);
+            RegisterApiRoutes(routes);
+        }
+
+        private static void RegisterPageRoutes(RouteCollection routes)
+        {
             // Varsayılan açılış sayfasını yeni klasöre yönlendiriyoruz
             routes.MapPageRoute("Default", "", "~/Pages/Default/Default.aspx");
-            
+
             // About ve Contact sayfaları için yönlendirmeler
             routes.MapPageRoute("About", "About", "~/Pages/About/About.aspx");
             routes.MapPageRoute("Contact", "Contact", "~/Pages/Contact/Contact.aspx");
-            
-            // Login sayfası için yönlendirme
-            routes.MapPageRoute("Login", "login", "~/Pages/Auth/Login.aspx");
 
-            // API Endpoint'i için ASHX Handler'a Route
+            // Login sayfası için yönlendirme
+            routes.MapPageRoute("LoginRoute", "login", "~/Pages/Auth/Login.aspx");
+            routes.MapPageRoute("RegisterRoute", "register", "~/Pages/Auth/Register.aspx");
+
+            // Chat UI Yönlendirmeleri
+            routes.MapPageRoute("ChatMain", "chat", "~/Pages/Chat.aspx");
+            routes.MapPageRoute("ChatNew", "chat/new-chat", "~/Pages/Chat.aspx");
+            routes.MapPageRoute("ChatDetail", "chat/{chatid}", "~/Pages/Chat.aspx");
+        }
+
+        private static void RegisterApiRoutes(RouteCollection routes)
+        {
+            // API Endpoints: Hepsi AuthController.ashx adlı tek bir handler üzerinden çalışır.
             routes.Add(new Route("api/auth/login", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
+            // POST /api/auth/register
+            routes.Add(new Route("api/auth/register", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
+            // POST /api/auth/refresh
+            routes.Add(new Route("api/auth/refresh", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
+            // POST /api/auth/logout
+            routes.Add(new Route("api/auth/logout", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
         }
     }
 
