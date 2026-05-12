@@ -28,7 +28,8 @@ namespace moodify_ai_app
             routes.MapPageRoute("Contact", "Contact", "~/Pages/Contact/Contact.aspx");
 
             // Login sayfası için yönlendirme
-            routes.MapPageRoute("Login", "login", "~/Pages/Auth/Login.aspx");
+            routes.MapPageRoute("LoginRoute", "login", "~/Pages/Auth/Login.aspx");
+            routes.MapPageRoute("RegisterRoute", "register", "~/Pages/Auth/Register.aspx");
 
             // Chat UI Yönlendirmeleri
             routes.MapPageRoute("ChatMain", "chat", "~/Pages/Chat.aspx");
@@ -38,10 +39,14 @@ namespace moodify_ai_app
 
         private static void RegisterApiRoutes(RouteCollection routes)
         {
-            // API Endpoint'i için ASHX Handler'a Route
-
-            // POST /api/auth/login
+            // API Endpoints: Hepsi AuthController.ashx adlı tek bir handler üzerinden çalışır.
             routes.Add(new Route("api/auth/login", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
+            // POST /api/auth/register
+            routes.Add(new Route("api/auth/register", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
+            // POST /api/auth/refresh
+            routes.Add(new Route("api/auth/refresh", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
+            // POST /api/auth/logout
+            routes.Add(new Route("api/auth/logout", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
         }
     }
 

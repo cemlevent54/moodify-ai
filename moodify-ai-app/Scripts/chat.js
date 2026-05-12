@@ -1,9 +1,39 @@
 document.addEventListener('DOMContentLoaded', () => {
+    // --- AUTH GUARD ---
+    const authDataStr = localStorage.getItem("moodify_auth");
+    const authData = authDataStr ? JSON.parse(authDataStr) : null;
+
+    function isTokenExpired(token) {
+        if (!token) return true;
+        try {
+            const base64Url = token.split('.')[1];
+            const base64 = base64Url.replaceAll('-', '+').replaceAll('_', '/');
+            const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+                return '%' + ('00' + c.codePointAt(0).toString(16)).slice(-2);
+            }).join(''));
+            const payload = JSON.parse(jsonPayload);
+            const now = Math.floor(Date.now() / 1000);
+            return payload.exp < now;
+        } catch (e) {
+            console.warn("Token decoding failed:", e);
+            return true;
+        }
+    }
+
+    if (!authData?.accessToken || isTokenExpired(authData.accessToken)) {
+        // Geçersiz veya süresi dolmuş token -> Giriş sayfasına postala
+        localStorage.removeItem("moodify_auth");
+        globalThis.location.href = "/login";
+        return;
+    }
+
     const chatInput = document.querySelector("#chat-input");
     const sendButton = document.querySelector("#send-btn");
     const chatContainer = document.querySelector(".chat-container");
     const sidebarChatList = document.querySelector("#sidebar-chat-list");
     const newChatBtn = document.querySelector("#new-chat-btn");
+    const logoutBtn = document.querySelector("#logout-btn");
+    const sidebarUsername = document.querySelector("#sidebar-username");
     
     let currentChatId = null;
 
@@ -77,7 +107,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderMessage(role, text) {
         // Replace newlines with <br> for HTML rendering
-        const formattedText = text.replace(/\n/g, '<br>');
+        const formattedText = text.replaceAll('\n', '<br>');
 
         if (role === "user") {
             const html = `<div class="chat-content">
@@ -198,7 +228,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <p>Yeni bir sohbete başladınız.<br> Ne dinlemek istersiniz?</p>
             </div>`;
         } else {
-            const match = currentPath.match(/\/chat\/(\d+)/);
+            const match = new RegExp(/\/chat\/(\d+)/).exec(currentPath);
             if (match) {
                 const chatId = match[1];
                 currentChatId = chatId;
@@ -217,6 +247,28 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
         }
+    }
+
+    // --- LOGOUT LOGIC ---
+    if (sidebarUsername && authData) {
+        sidebarUsername.innerText = authData.username || "Kullanıcı";
+    }
+
+    if (logoutBtn) {
+        logoutBtn.addEventListener("click", () => {
+            const userId = authData ? authData.userId : null;
+            
+            // Call logout API
+            fetch('/api/auth/logout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId: userId })
+            }).finally(() => {
+                // Temizlik yap ve yönlendir
+                localStorage.removeItem("moodify_auth");
+                globalThis.location.href = "/login";
+            });
+        });
     }
 
     // INITIAL LOAD

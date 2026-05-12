@@ -1,7 +1,4 @@
 using NLog;
-using moodify_ai_app.Models;
-using moodify_ai_app.DTOs.Login;
-using moodify_ai_app.DTOs.ApiResponse;
 using moodify_ai_app.Services;
 using Newtonsoft.Json;
 using System;
@@ -10,6 +7,30 @@ using System.Web;
 
 namespace moodify_ai_app.Controllers
 {
+    public class LoginRequestDto
+    {
+        public string Username { get; set; }
+        public string Password { get; set; }
+    }
+
+    public class RegisterRequestDto
+    {
+        public string Username { get; set; }
+        public string Email { get; set; }
+        public string Password { get; set; }
+        public string FullName { get; set; }
+    }
+
+    public class RefreshRequestDto
+    {
+        public string RefreshToken { get; set; }
+    }
+
+    public class LogoutRequestDto
+    {
+        public Guid UserId { get; set; }
+    }
+
     public class AuthController : IHttpHandler
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
@@ -25,8 +46,7 @@ namespace moodify_ai_app.Controllers
                 if (context.Request.HttpMethod != "POST")
                 {
                     _logger.Warn($"Invalid HTTP Method used for AuthController: {context.Request.HttpMethod}");
-                    var errorResponse = ApiResponse<AuthResult>.CreateError("Sadece POST metodu desteklenir.", new AuthResult());
-                    context.Response.Write(JsonConvert.SerializeObject(errorResponse));
+                    WriteResponse(context, ApiResponse<object>.CreateError("Sadece POST metodu desteklenir."));
                     return;
                 }
 
@@ -36,25 +56,92 @@ namespace moodify_ai_app.Controllers
                     requestBody = reader.ReadToEnd();
                 }
 
-                var loginDto = JsonConvert.DeserializeObject<LoginRequest>(requestBody);
+                string path = context.Request.Path.ToLower();
 
-                if (loginDto == null || string.IsNullOrEmpty(loginDto.Username) || string.IsNullOrEmpty(loginDto.Password))
+                if (path.EndsWith("/api/auth/login"))
                 {
-                    _logger.Warn("Login attempt with missing username or password.");
-                    var errorResponse = ApiResponse<AuthResult>.CreateError("Kullanıcı adı ve şifre gereklidir.", new AuthResult());
-                    context.Response.Write(JsonConvert.SerializeObject(errorResponse));
-                    return;
+                    HandleLogin(context, requestBody);
                 }
-
-                var result = _authService.Login(loginDto.Username, loginDto.Password);
-                context.Response.Write(JsonConvert.SerializeObject(result));
+                else if (path.EndsWith("/api/auth/register"))
+                {
+                    HandleRegister(context, requestBody);
+                }
+                else if (path.EndsWith("/api/auth/refresh"))
+                {
+                    HandleRefresh(context, requestBody);
+                }
+                else if (path.EndsWith("/api/auth/logout"))
+                {
+                    HandleLogout(context, requestBody);
+                }
+                else
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateError("Bilinmeyen Auth endpointi."));
+                }
             }
             catch (Exception ex)
             {
                 _logger.Error(ex, "An unhandled exception occurred in AuthController.");
-                var errorResponse = ApiResponse<AuthResult>.CreateError("Sunucuda beklenmeyen bir hata oluştu.", new AuthResult());
-                context.Response.Write(JsonConvert.SerializeObject(errorResponse));
+                WriteResponse(context, ApiResponse<object>.CreateError("Sunucuda beklenmeyen bir hata oluştu."));
             }
+        }
+
+        private void HandleLogin(HttpContext context, string requestBody)
+        {
+            var dto = JsonConvert.DeserializeObject<LoginRequestDto>(requestBody);
+            if (dto == null || string.IsNullOrEmpty(dto.Username) || string.IsNullOrEmpty(dto.Password))
+            {
+                WriteResponse(context, ApiResponse<object>.CreateError("Kullanıcı adı/e-posta ve şifre gereklidir."));
+                return;
+            }
+            var result = _authService.Login(dto.Username, dto.Password);
+            WriteResponse(context, result);
+        }
+
+        private void HandleRegister(HttpContext context, string requestBody)
+        {
+            var dto = JsonConvert.DeserializeObject<RegisterRequestDto>(requestBody);
+            if (dto == null)
+            {
+                WriteResponse(context, ApiResponse<object>.CreateError("Geçersiz istek formatı."));
+                return;
+            }
+            var result = _authService.Register(dto.Username, dto.Email, dto.Password, dto.FullName);
+            WriteResponse(context, result);
+        }
+
+        private void HandleRefresh(HttpContext context, string requestBody)
+        {
+            var dto = JsonConvert.DeserializeObject<RefreshRequestDto>(requestBody);
+            if (dto == null || string.IsNullOrEmpty(dto.RefreshToken))
+            {
+                WriteResponse(context, ApiResponse<object>.CreateError("Refresh token gereklidir."));
+                return;
+            }
+            var result = _authService.RefreshToken(dto.RefreshToken);
+            WriteResponse(context, result);
+        }
+
+        private void HandleLogout(HttpContext context, string requestBody)
+        {
+            var dto = JsonConvert.DeserializeObject<LogoutRequestDto>(requestBody);
+            if (dto == null || dto.UserId == Guid.Empty)
+            {
+                WriteResponse(context, ApiResponse<object>.CreateError("Geçerli bir kullanıcı ID gereklidir."));
+                return;
+            }
+            var result = _authService.Logout(dto.UserId);
+            WriteResponse(context, result);
+        }
+
+        private void WriteResponse(HttpContext context, object responseObj)
+        {
+            var settings = new JsonSerializerSettings
+            {
+                ContractResolver = new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver(),
+                Formatting = Formatting.Indented
+            };
+            context.Response.Write(JsonConvert.SerializeObject(responseObj, settings));
         }
 
         public bool IsReusable => false;
