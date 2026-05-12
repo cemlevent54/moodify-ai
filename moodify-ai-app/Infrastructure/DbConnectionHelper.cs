@@ -60,7 +60,14 @@ namespace moodify_ai_app.Infrastructure
                 using (var connection = GetConnection())
                 {
                     connection.Open();
-                    logger.Info($"Veritabanına başarıyla bağlanıldı! Sunucu Sürümü: {connection.PostgreSqlVersion}");
+                    
+                    // Kaç tablo olduğunu bul
+                    string countQuery = "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';";
+                    using (var cmd = new NpgsqlCommand(countQuery, connection))
+                    {
+                        var tableCount = Convert.ToInt32(cmd.ExecuteScalar());
+                        logger.Info($"Veritabanına başarıyla bağlanıldı! Sunucu Sürümü: {connection.PostgreSqlVersion} | Mevcut Tablo Sayısı: {tableCount}");
+                    }
                 }
             }
             catch (Exception ex)
