@@ -21,7 +21,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (!authData?.accessToken || isTokenExpired(authData.accessToken)) {
-        // Geçersiz veya süresi dolmuş token -> Giriş sayfasına postala
         localStorage.removeItem("moodify_auth");
         globalThis.location.href = "/login";
         return;
@@ -36,20 +35,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const sidebarUsername = document.querySelector("#sidebar-username");
     
     let currentChatId = null;
-
-    // --- MOCK DATABASE ---
-    const mockDatabase = {
-        "12345": [
-            { role: "user", text: "Bana 80'ler rock listesi önerir misin?" },
-            { role: "ai", text: "Harika bir seçim! 80'ler rock müziği enerjisiyle efsanedir. İşte sana özel bazı öneriler:\n\n1. AC/DC - Back In Black\n2. Guns N' Roses - Sweet Child O' Mine\n3. Bon Jovi - Livin' On A Prayer\n4. Queen - Another One Bites the Dust\n\nBu şarkılardan oluşan bir Spotify çalma listesi oluşturmamı ister misin?" }
-        ],
-        "67890": [
-            { role: "user", text: "Çalışırken dinlemek için sakin bir şeyler arıyorum." },
-            { role: "ai", text: "Odaklanmana yardımcı olacak sakin ve sözsüz parçalar harika olabilir. Lo-Fi Hip Hop veya Ambient müzikler dinlemeyi deneyebilirsin." },
-            { role: "user", text: "Lo-Fi güzel olabilir." },
-            { role: "ai", text: "Mükemmel! Lo-Fi müzikler, tekrar eden ritimleri ve yumuşak sesleriyle zihni yormadan arka planda akar. Arka planda çalması için harika bir Lo-Fi odaklanma listesi ayarlıyorum..." }
-        ]
-    };
 
     // --- EVENT LISTENERS ---
     if (chatInput) {
@@ -71,7 +56,6 @@ document.addEventListener('DOMContentLoaded', () => {
         sendButton.addEventListener("click", handleOutgoingChat);
     }
 
-    // New Chat Button Click (SPA Routing)
     if (newChatBtn) {
         newChatBtn.addEventListener("click", (e) => {
             e.preventDefault();
@@ -80,7 +64,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // History Item Click (SPA Routing)
     if (sidebarChatList) {
         sidebarChatList.addEventListener("click", (e) => {
             const link = e.target.closest('.history-link');
@@ -92,12 +75,61 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Handle browser back/forward buttons
+    if (sidebarUsername && authData.user) {
+        sidebarUsername.textContent = authData.user.username;
+    }
+
+    loadSessions();
+
     globalThis.addEventListener('popstate', () => {
         loadChatByUrl();
     });
 
-    // --- FUNCTIONS ---
+    async function loadSessions() {
+        console.log("Loading sessions...");
+        if (!sidebarChatList) {
+            console.error("Sidebar list element (#sidebar-chat-list) NOT found!");
+            return;
+        }
+        
+        try {
+            const response = await fetch('/api/chat/sessions', {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${authData.accessToken}`
+                }
+            });
+            const result = await response.json();
+            console.log("Sessions API Result:", result);
+            
+            // Handle both PascalCase and camelCase for safety
+            const success = result.success === undefined ? result.Success : result.success;
+            const data = result.data === undefined ? result.Data : result.data;
+
+            if (success && data) {
+                console.log(`Found ${data.length} sessions.`);
+                sidebarChatList.innerHTML = "";
+                data.forEach(session => {
+                    const sId = session.sessionId || session.SessionId;
+                    const sTitle = session.title || session.Title || "Sohbet";
+
+                    const li = document.createElement("li");
+                    li.innerHTML = `
+                        <a href="/chat/${sId}" class="history-link ${currentChatId === sId ? 'active' : ''}">
+                            <span class="material-symbols-rounded">chat_bubble</span>
+                            <span class="chat-title">${sTitle}</span>
+                        </a>
+                    `;
+                    sidebarChatList.appendChild(li);
+                });
+            } else {
+                console.warn("API was successful but Success/success is false or Data/data is missing.");
+            }
+        } catch (error) {
+            console.error("Sessions could not be loaded due to an error:", error);
+        }
+    }
+
     function createChatElement(content, className) {
         const chatDiv = document.createElement("div");
         chatDiv.classList.add("chat", className);
@@ -105,78 +137,51 @@ document.addEventListener('DOMContentLoaded', () => {
         return chatDiv;
     }
 
-    function renderMessage(role, text) {
-        // Replace newlines with <br> for HTML rendering
+    function renderMessage(role, text, hasAction = false, actionData = null) {
         const formattedText = text.replaceAll('\n', '<br>');
+        const avatar = role === "user" ? "/Content/images/user-avatar.png" : "/Content/images/ai-avatar.png";
+        const avatarAlt = role === "user" ? "user" : "ai";
+        const avatarFallback = role === "user" ? "User&background=1db954" : "AI&background=282828";
 
-        if (role === "user") {
-            const html = `<div class="chat-content">
-                            <div class="chat-details">
-                                <p>${formattedText}</p>
-                                <img src="/Content/images/user-avatar.png" alt="user" onerror="this.src='https://ui-avatars.com/api/?name=User&background=1db954&color=fff'">
-                            </div>
-                        </div>`;
-            return createChatElement(html, "outgoing");
-        } else {
-            const html = `<div class="chat-content">
-                            <div class="chat-details">
-                                <img src="/Content/images/ai-avatar.png" alt="ai" onerror="this.src='https://ui-avatars.com/api/?name=AI&background=282828&color=fff'">
-                                <p>${formattedText}</p>
-                            </div>
-                        </div>`;
-            return createChatElement(html, "incoming");
-        }
-    }
-
-    function simulateStreamingResponse(incomingChatDiv) {
-        const pElement = document.createElement("p");
-        
-        const typingAnim = incomingChatDiv.querySelector(".typing-animation");
-        if(typingAnim) {
-            typingAnim.remove();
-        }
-        
-        incomingChatDiv.querySelector(".chat-details").appendChild(pElement);
-
-        const mockResponse = "Harika! Dinleme geçmişin ve modun dikkate alınarak sana özel yepyeni bir liste hazırlıyorum. Başka eklemek istediğin bir tür var mı?";
-        let index = 0;
-
-        const interval = setInterval(() => {
-            if (index < mockResponse.length) {
-                pElement.textContent += mockResponse.charAt(index);
-                index++;
-                chatContainer.scrollTo(0, chatContainer.scrollHeight);
-            } else {
-                clearInterval(interval);
-                // Save to mock DB
-                if (currentChatId && mockDatabase[currentChatId]) {
-                    mockDatabase[currentChatId].push({ role: "ai", text: mockResponse });
-                }
-            }
-        }, 30);
-    }
-
-    function showTypingAnimation() {
         const html = `<div class="chat-content">
                         <div class="chat-details">
-                            <img src="/Content/images/ai-avatar.png" alt="ai" onerror="this.src='https://ui-avatars.com/api/?name=AI&background=282828&color=fff'">
-                            <div class="typing-animation">
-                                <div class="typing-dot" style="--delay: 0.2s"></div>
-                                <div class="typing-dot" style="--delay: 0.3s"></div>
-                                <div class="typing-dot" style="--delay: 0.4s"></div>
-                            </div>
+                            <img src="${avatar}" alt="${avatarAlt}" onerror="this.src='https://ui-avatars.com/api/?name=${avatarFallback}&color=fff'">
+                            <p>${formattedText}</p>
                         </div>
                     </div>`;
-        const incomingChatDiv = createChatElement(html, "incoming");
-        chatContainer.appendChild(incomingChatDiv);
-        chatContainer.scrollTo(0, chatContainer.scrollHeight);
         
-        setTimeout(() => {
-            simulateStreamingResponse(incomingChatDiv);
-        }, 1500);
+        const chatDiv = createChatElement(html, role === "user" ? "outgoing" : "incoming");
+        
+        if (hasAction && actionData) {
+            renderActionCard(actionData, chatDiv);
+        }
+
+        return chatDiv;
     }
 
-    function handleOutgoingChat() {
+    function renderActionCard(actionData, parentDiv) {
+        if (!actionData) return;
+        
+        const dId = actionData.draftId || actionData.DraftId;
+        const pName = actionData.playlistName || actionData.PlaylistName || "Müzik Listesi";
+
+        const actionCard = document.createElement("div");
+        actionCard.className = "ai-action-card";
+        actionCard.innerHTML = `
+            <div class="playlist-info">
+                <span>Önerilen Liste:</span>
+                <span class="playlist-name">${pName}</span>
+            </div>
+            <button class="spotify-save-btn" onclick="executeSpotifyAction('${dId}', this)">
+                <span class="material-symbols-rounded">library_add</span>
+                Spotify'a Kaydet
+            </button>
+        `;
+        const details = parentDiv.querySelector(".chat-details");
+        if (details) details.appendChild(actionCard);
+    }
+
+    async function handleOutgoingChat() {
         if(!chatInput) return;
         const userText = chatInput.value.trim();
         if(!userText) return;
@@ -184,72 +189,213 @@ document.addEventListener('DOMContentLoaded', () => {
         chatInput.value = "";
         chatInput.style.height = `55px`; 
 
-        // IF NEW CHAT -> Create ID, append to sidebar, update URL
-        if (!currentChatId || currentChatId === "new-chat") {
-            const newId = Date.now().toString();
-            currentChatId = newId;
-            mockDatabase[newId] = [];
-            
-            // Add to sidebar dynamically
-            const li = document.createElement("li");
-            const shortTitle = userText.length > 20 ? userText.substring(0, 20) + "..." : userText;
-            li.innerHTML = `<a href="/chat/${newId}" class="history-link" data-id="${newId}"><span class="material-symbols-rounded">chat_bubble</span> ${shortTitle}</a>`;
-            if(sidebarChatList) sidebarChatList.prepend(li);
-            
-            // Update URL without reloading
-            globalThis.history.pushState({}, "", `/chat/${newId}`);
-        }
-
-        // Save to DB
-        mockDatabase[currentChatId].push({ role: "user", text: userText });
-
         const outgoingChatDiv = renderMessage("user", userText);
-        
         const defaultText = chatContainer.querySelector(".default-text");
         if(defaultText) defaultText.remove();
 
         chatContainer.appendChild(outgoingChatDiv);
         chatContainer.scrollTo(0, chatContainer.scrollHeight);
-        
-        setTimeout(showTypingAnimation, 500);
+
+        // Disable input and button while sending
+        sendButton.disabled = true;
+        sendButton.style.opacity = "0.5";
+        sendButton.style.cursor = "not-allowed";
+
+        // Show empty incoming message for streaming
+        const typingDiv = showTypingAnimation();
+        let aiMsgDiv = null;
+        let aiContentP = null;
+        let fullAiText = "";
+
+        try {
+            const isNewChat = !currentChatId || currentChatId === "new-chat";
+            const sessionId = isNewChat ? "00000000-0000-0000-0000-000000000000" : currentChatId;
+
+            const response = await fetch('/api/chat/send', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    userId: authData.userId,
+                    sessionId: sessionId,
+                    content: userText
+                })
+            });
+
+            if (!response.ok) throw new Error("Server error");
+
+            // Handle Stream
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            
+            typingDiv.remove();
+            
+            // Create actual message element
+            aiMsgDiv = renderMessage("assistant", "");
+            chatContainer.appendChild(aiMsgDiv);
+            aiContentP = aiMsgDiv.querySelector("p");
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                const chunk = decoder.decode(value);
+                const lines = chunk.split("\n");
+
+                for (const line of lines) {
+                    if (line.startsWith("data: ")) {
+                        const dataStr = line.substring(6);
+                        try {
+                            const data = JSON.parse(dataStr);
+                            
+                            if (data.error) {
+                                typingDiv.remove();
+                                const errorDiv = renderMessage("assistant", "Hata: " + data.error);
+                                chatContainer.appendChild(errorDiv);
+                                return; // Stop processing
+                            }
+
+                            if (data.text) {
+                                fullAiText += data.text;
+                                
+                                // Clean JSON from display
+                                let displayText = fullAiText.replace(/```json[\s\S]*?```/g, "").trim();
+                                aiContentP.innerHTML = displayText.replaceAll('\n', '<br>');
+                                
+                                chatContainer.scrollTo(0, chatContainer.scrollHeight);
+                            }
+
+                            if (data.sessionId && isNewChat) {
+                                currentChatId = data.sessionId;
+                                isNewChat = false; // Prevents multiple re-loads
+                                globalThis.history.pushState({}, "", `/chat/${data.sessionId}`);
+                                loadSessions(); // Refresh sidebar with new title
+                            }
+
+                            if (data.done) {
+                                // Stream finished, check for actions
+                                if (data.hasAction && data.actionData) {
+                                    renderActionCard(data.actionData, aiMsgDiv);
+                                    chatContainer.scrollTo(0, chatContainer.scrollHeight);
+                                }
+                            }
+                        } catch (e) { /* Ignore partial JSON */ }
+                    }
+                }
+            }
+        } catch (error) {
+            if (typingDiv) typingDiv.remove();
+            console.error("Chat Error:", error);
+            const errorDiv = renderMessage("assistant", "Bağlantı sırasında bir hata oluştu.");
+            chatContainer.appendChild(errorDiv);
+        } finally {
+            // Re-enable input and button
+            sendButton.disabled = false;
+            sendButton.style.opacity = "1";
+            sendButton.style.cursor = "pointer";
+        }
     }
 
-    // --- MOCK ROUTING / LOADING LOGIC ---
-    function loadChatByUrl() {
+    function showTypingAnimation() {
+        const html = `<div class="chat-content">
+                        <div class="chat-details">
+                            <img src="/Content/images/ai-avatar.png" alt="ai" onerror="this.src='https://ui-avatars.com/api/?name=AI&background=282828&color=fff'">
+                            <div class="typing-animation">
+                                <div class="typing-dot"></div>
+                                <div class="typing-dot"></div>
+                                <div class="typing-dot"></div>
+                            </div>
+                        </div>
+                    </div>`;
+        const incomingChatDiv = createChatElement(html, "incoming");
+        chatContainer.appendChild(incomingChatDiv);
+        chatContainer.scrollTo(0, chatContainer.scrollHeight);
+        return incomingChatDiv;
+    }
+
+    // Expose to global for onclick
+    globalThis.executeSpotifyAction = async (draftId, btn) => {
+        btn.disabled = true;
+        const originalContent = btn.innerHTML;
+        btn.innerHTML = `<div class="spinner"></div> Oluşturuluyor...`;
+
+        try {
+            const response = await fetch('/api/chat/execute-action', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    userId: authData.userId,
+                    draftId: draftId
+                })
+            });
+
+            const result = await response.json();
+            if (result.success) {
+                // Success: Show Spotify Embed
+                const playlistId = result.data.spotifyUrl.split('/').pop();
+                const parent = btn.parentElement;
+                parent.innerHTML = `
+                    <iframe style="border-radius:12px" 
+                        src="https://open.spotify.com/embed/playlist/${playlistId}?utm_source=generator&theme=0" 
+                        width="100%" height="152" frameBorder="0" allowfullscreen="" 
+                        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" 
+                        loading="lazy">
+                    </iframe>`;
+            } else {
+                alert("Hata: " + result.message);
+                btn.disabled = false;
+                btn.innerHTML = originalContent;
+            }
+        } catch (error) {
+            console.error("Action Error:", error);
+            btn.disabled = false;
+            btn.innerHTML = originalContent;
+        }
+    };
+
+    async function loadChatByUrl() {
         if (!chatContainer) return;
-        
         const currentPath = globalThis.location.pathname;
-        chatContainer.innerHTML = ""; // clear current chat
+        chatContainer.innerHTML = ""; 
 
         if (currentPath.includes('/chat/new-chat') || currentPath === '/chat' || currentPath === '/chat/') {
             currentChatId = "new-chat";
             chatContainer.innerHTML = `<div class="default-text">
                 <h1>Moodify AI</h1>
-                <p>Yeni bir sohbete başladınız.<br> Ne dinlemek istersiniz?</p>
+                <p>Müzik modunu anlat, senin için en iyisini bulayım.<br> Ne dinlemek istersin?</p>
             </div>`;
         } else {
-            const match = new RegExp(/\/chat\/(\d+)/).exec(currentPath);
-            if (match) {
-                const chatId = match[1];
-                currentChatId = chatId;
+            const pathParts = currentPath.split('/');
+            const sessionId = pathParts.at(-1);
+            currentChatId = sessionId;
+
+            try {
+                const response = await fetch(`/api/chat/messages?sessionId=${sessionId}`, {
+                    headers: { 'Authorization': `Bearer ${authData.accessToken}` }
+                });
+                const result = await response.json();
                 
-                const history = mockDatabase[chatId];
-                if (history && history.length > 0) {
-                    history.forEach(msg => {
-                        chatContainer.appendChild(renderMessage(msg.role, msg.text));
+                // Handle both cases
+                const success = result.success === undefined ? result.Success : result.success;
+                const data = result.data === undefined ? result.Data : result.data;
+
+                if (success && data) {
+                    data.forEach(msg => {
+                        const mRole = msg.role || msg.Role;
+                        const mText = msg.text || msg.Text;
+                        
+                        if (mRole && mText) {
+                            const msgDiv = renderMessage(mRole, mText);
+                            chatContainer.appendChild(msgDiv);
+                        }
                     });
                     chatContainer.scrollTo(0, chatContainer.scrollHeight);
-                } else {
-                    chatContainer.innerHTML = `<div class="default-text">
-                        <h1>Moodify AI</h1>
-                        <p>Geçmiş sohbete bakıyorsunuz.<br> (Bu sohbet henüz boş)</p>
-                    </div>`;
                 }
+            } catch (error) {
+                console.error("Error loading chat history:", error);
             }
         }
     }
 
-    // --- LOGOUT LOGIC ---
     if (sidebarUsername && authData) {
         sidebarUsername.innerText = authData.username || "Kullanıcı";
     }
@@ -257,20 +403,16 @@ document.addEventListener('DOMContentLoaded', () => {
     if (logoutBtn) {
         logoutBtn.addEventListener("click", () => {
             const userId = authData ? authData.userId : null;
-            
-            // Call logout API
             fetch('/api/auth/logout', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ userId: userId })
             }).finally(() => {
-                // Temizlik yap ve yönlendir
                 localStorage.removeItem("moodify_auth");
                 globalThis.location.href = "/login";
             });
         });
     }
 
-    // INITIAL LOAD
     loadChatByUrl();
 });

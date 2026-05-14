@@ -10,9 +10,7 @@
     <div class="sidebar-history">
         <p class="history-title">Recent</p>
         <ul class="chat-list" id="sidebar-chat-list">
-            <!-- Mocked history items -->
-            <li><a href="/chat/12345" class="history-link" data-id="12345"><span class="material-symbols-rounded">chat_bubble</span> Test Chat 1</a></li>
-            <li><a href="/chat/67890" class="history-link" data-id="67890"><span class="material-symbols-rounded">chat_bubble</span> Test Chat 2</a></li>
+            <!-- Sessions will be loaded dynamically via JS -->
         </ul>
     </div>
     <div class="sidebar-footer">
@@ -20,6 +18,10 @@
             <span class="material-symbols-rounded">account_circle</span>
             <span id="sidebar-username">Kullanıcı</span>
         </div>
+        <a href="/settings" class="settings-link" style="color: var(--icon-color); text-decoration: none; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 5px;">
+            <span class="material-symbols-rounded">settings</span>
+            Ayarlar
+        </a>
         <button type="button" id="logout-btn" class="logout-btn">
             <span class="material-symbols-rounded">logout</span>
             Çıkış Yap

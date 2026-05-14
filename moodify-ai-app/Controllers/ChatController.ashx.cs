@@ -1,0 +1,299 @@
+using System;
+using System.IO;
+using System.Web;
+using Newtonsoft.Json;
+using NLog;
+using moodify_ai_app.Services;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using System.Linq;
+using moodify_ai_app.Repositories;
+using moodify_ai_app.Infrastructure;
+
+namespace moodify_ai_app.Controllers
+{
+    public class ChatMessageRequestDto
+    {
+        public Guid SessionId { get; set; }
+        public string Content { get; set; }
+        public Guid UserId { get; set; }
+    }
+
+    public class ChatActionRequestDto
+    {
+        public Guid DraftId { get; set; }
+        public Guid UserId { get; set; }
+    }
+
+    public class ChatController : HttpTaskAsyncHandler
+    {
+        private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
+        private readonly ChatService _chatService = new ChatService();
+        private readonly AiService _aiService = new AiService();
+
+        public override async Task ProcessRequestAsync(HttpContext context)
+        {
+            try
+            {
+                context.Response.ContentType = "application/json; charset=utf-8";
+                context.Response.ContentEncoding = System.Text.Encoding.UTF8;
+
+                string method = context.Request.HttpMethod.ToUpper();
+                string path = context.Request.Path.ToLower();
+
+                if (method == "GET")
+                {
+                    if (path.EndsWith("/api/chat/sessions"))
+                    {
+                        await HandleGetSessions(context);
+                    }
+                    else if (path.EndsWith("/api/chat/messages"))
+                    {
+                        await HandleGetMessages(context);
+                    }
+                    else
+                    {
+                        WriteResponse(context, ApiResponse<object>.CreateError("Endpoint not found."));
+                    }
+                    return;
+                }
+
+                if (method != "POST")
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateError("Only POST and GET are supported."));
+                    return;
+                }
+
+                string requestBody;
+                using (var reader = new StreamReader(context.Request.InputStream))
+                {
+                    requestBody = await reader.ReadToEndAsync();
+                }
+
+                if (path.EndsWith("/api/chat/send"))
+                {
+                    await HandleSendMessage(context, requestBody);
+                }
+                else if (path.EndsWith("/api/chat/execute-action"))
+                {
+                    await HandleExecuteAction(context, requestBody);
+                }
+                else
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateError("Endpoint not found."));
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error in ChatController");
+                WriteResponse(context, ApiResponse<object>.CreateError("Internal server error."));
+            }
+        }
+
+        private async Task HandleGetMessages(HttpContext context)
+        {
+            try
+            {
+                var authHelper = new AuthHelper(context);
+                var user = authHelper.GetCurrentUser();
+                if (user == null)
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateError("Unauthorized."));
+                    return;
+                }
+
+                string sessionIdStr = context.Request.QueryString["sessionId"];
+                if (!Guid.TryParse(sessionIdStr, out Guid sessionId))
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateError("Geçersiz sessionId."));
+                    return;
+                }
+
+                var messages = new ChatRepository().GetSessionMessages(sessionId);
+                // messages is List<(int senderType, string content)>
+                var result = messages.Select(m => new {
+                    role = m.Item1 == 1 ? "user" : "assistant",
+                    text = m.Item2
+                }).ToList();
+
+                WriteResponse(context, ApiResponse<object>.CreateSuccess(result));
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error getting messages");
+                WriteResponse(context, ApiResponse<object>.CreateError("Mesajlar yüklenirken bir hata oluştu."));
+            }
+        }
+
+        private async Task HandleGetSessions(HttpContext context)
+        {
+            try
+            {
+                var authHelper = new AuthHelper(context);
+                var user = authHelper.GetCurrentUser();
+                
+                if (user == null)
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateError("Unauthorized."));
+                    return;
+                }
+
+                var sessions = new ChatRepository().GetUserSessions(user.UserId);
+                WriteResponse(context, ApiResponse<List<ChatSession>>.CreateSuccess(sessions));
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error getting user sessions");
+                WriteResponse(context, ApiResponse<object>.CreateError("Oturumlar yüklenirken bir hata oluştu."));
+            }
+        }
+
+        private async Task HandleSendMessage(HttpContext context, string requestBody)
+        {
+            try
+            {
+                var dto = JsonConvert.DeserializeObject<ChatMessageRequestDto>(requestBody);
+                if (dto == null || string.IsNullOrWhiteSpace(dto.Content))
+                {
+                    context.Response.ContentType = "application/json";
+                    WriteResponse(context, ApiResponse<object>.CreateError("SessionId and Content are required."));
+                    return;
+                }
+
+                // 1. SSE Setup
+                context.Response.ContentType = "text/event-stream";
+                context.Response.Buffer = false;
+                context.Response.CacheControl = "no-cache";
+
+                var chatRepository = new ChatRepository();
+                var sessionId = dto.SessionId;
+
+                // 2. Session check/create
+                if (sessionId == Guid.Empty)
+                {
+                    string title = dto.Content.Length > 30 ? dto.Content.Substring(0, 30) + "..." : dto.Content;
+                    sessionId = chatRepository.CreateSession(dto.UserId, title);
+                }
+
+                // 3. Save user message
+                chatRepository.SaveMessage(sessionId, 1, dto.Content);
+
+                // 4. Get history and Spotify status
+                var historyRecords = chatRepository.GetSessionMessages(sessionId, 10);
+                var historyForAi = historyRecords.Select(r => (
+                    Role: r.Role == 1 ? "user" : (r.Role == 2 ? "assistant" : "system"),
+                    Content: r.Content
+                )).ToList();
+
+                var spotifyStatus = new UserRepository().GetSpotifyStatus(dto.UserId);
+
+                // 5. Start Streaming from AI
+                _logger.Info($"Starting AI stream for user {dto.UserId}");
+                using (var aiResponse = await _aiService.GetAiStreamResponseAsync(historyForAi, spotifyStatus.IsConnected, spotifyStatus.SpotifyUsername))
+                {
+                    if (!aiResponse.IsSuccessStatusCode)
+                    {
+                        var errorMsg = await aiResponse.Content.ReadAsStringAsync();
+                        _logger.Error($"AI Provider returned error: {aiResponse.StatusCode} - {errorMsg}");
+                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { error = "AI sağlayıcısı hata döndürdü." })}\n\n");
+                        context.Response.Flush();
+                        return;
+                    }
+
+                    using (var stream = await aiResponse.Content.ReadAsStreamAsync())
+                    using (var reader = new StreamReader(stream))
+                    {
+                        var fullResponseBuilder = new System.Text.StringBuilder();
+
+                        while (!reader.EndOfStream)
+                        {
+                            var line = await reader.ReadLineAsync();
+                            if (string.IsNullOrWhiteSpace(line)) continue;
+                            if (line.StartsWith("data: "))
+                            {
+                                var dataPart = line.Substring(6);
+                                if (dataPart == "[DONE]") break;
+
+                                try
+                                {
+                                    var json = JsonConvert.DeserializeObject<dynamic>(dataPart);
+                                    string content = json.choices[0].delta.content;
+                                    if (!string.IsNullOrEmpty(content))
+                                    {
+                                        fullResponseBuilder.Append(content);
+                                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { text = content, sessionId = sessionId })}\n\n");
+                                        context.Response.Flush();
+                                    }
+                                }
+                                catch { /* Skip malformed chunks */ }
+                            }
+                        }
+
+                        // 6. Finalize: Save AI message and handle actions
+                        string finalFullText = fullResponseBuilder.ToString();
+                        var parsed = new AiService().ParseAiResponse(finalFullText);
+                        bool isActionable = parsed.ActionData != null;
+
+                        Guid aiMessageId = chatRepository.SaveMessage(sessionId, 2, parsed.Text, isActionable, (object)parsed.ActionData);
+
+                        object finalActionData = null;
+                        if (isActionable)
+                        {
+                            string intent = parsed.ActionData.intent?.ToString().ToLower();
+                            if (intent == "create_playlist" || intent == "music_recommendation" || intent == "recommend_songs")
+                            {
+                                var songs = parsed.ActionData.songs?.ToObject<List<string>>();
+                                if (songs != null && songs.Count > 0)
+                                {
+                                    string playlistName = parsed.ActionData.playlist_name ?? "Moodify Listesi";
+                                    Guid draftId = chatRepository.CreatePendingPlaylist(sessionId, playlistName, songs, aiMessageId);
+                                    finalActionData = new { draftId = draftId, playlistName = playlistName };
+                                }
+                            }
+                        }
+
+                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, hasAction = finalActionData != null, actionData = finalActionData })}\n\n");
+                        context.Response.Flush();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error in HandleSendMessage streaming");
+                try {
+                    context.Response.Write($"data: {JsonConvert.SerializeObject(new { error = "İşlem sırasında bir hata oluştu." })}\n\n");
+                    context.Response.Flush();
+                } catch { /* Response might be closed */ }
+            }
+        }
+
+        private async Task HandleExecuteAction(HttpContext context, string requestBody)
+        {
+            var dto = JsonConvert.DeserializeObject<ChatActionRequestDto>(requestBody);
+            if (dto == null || dto.DraftId == Guid.Empty)
+            {
+                WriteResponse(context, ApiResponse<object>.CreateError("DraftId is required."));
+                return;
+            }
+
+            // Spotify execution logic will come here
+            // result = await _spotifyService.ExecutePlaylistCreation(dto.DraftId, dto.UserId);
+            
+            _logger.Info($"Mocking Spotify Execution for DraftId: {dto.DraftId}");
+            
+            WriteResponse(context, ApiResponse<object>.CreateSuccess(new { 
+                spotifyUrl = "https://open.spotify.com/playlist/mock_id" 
+            }, "Liste başarıyla oluşturuldu!"));
+        }
+
+        private void WriteResponse(HttpContext context, object responseObj)
+        {
+            var settings = new JsonSerializerSettings
+            {
+                ContractResolver = new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver(),
+                Formatting = Formatting.Indented
+            };
+            context.Response.Write(JsonConvert.SerializeObject(responseObj, settings));
+        }
+    }
+}

@@ -5,6 +5,21 @@ namespace moodify_ai_app.Infrastructure
 {
     public static class EnvReader
     {
+        public static string JwtSecret => GetValue("JWT_SECRET_KEY");
+        public static string JwtIssuer => GetValue("JWT_ISSUER");
+        public static string JwtAudience => GetValue("JWT_AUDIENCE");
+
+        // AI Provider Settings
+        public static string AiProviderUrl => GetValue("AI_PROVIDER_URL");
+        public static string AiProviderApiKey => GetValue("AI_PROVIDER_API_KEY");
+
+        // Spotify Settings
+        public static string SpotifyClientId => GetValue("SPOTIFY_CLIENT_ID");
+        public static string SpotifyClientSecret => GetValue("SPOTIFY_CLIENT_SECRET");
+        public static string SpotifyRedirectUri => GetValue("SPOTIFY_REDIRECT_URI");
+
+        private static string GetValue(string key) => Environment.GetEnvironmentVariable(key);
+
         public static void Load(string filePath)
         {
             if (!File.Exists(filePath))

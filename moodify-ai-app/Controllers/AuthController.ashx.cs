@@ -95,6 +95,20 @@ namespace moodify_ai_app.Controllers
                 return;
             }
             var result = _authService.Login(dto.Username, dto.Password);
+
+            if (result.Success && result.Data != null)
+            {
+                // Set a secure cookie for server-side pages like Settings.aspx and Callback
+                var authCookie = new HttpCookie("MoodifyAuth", result.Data.AccessToken)
+                {
+                    HttpOnly = true, // JavaScript cannot access it
+                    Secure = context.Request.IsSecureConnection, // Only over HTTPS
+                    Expires = DateTime.UtcNow.AddMinutes(15),
+                    Path = "/"
+                };
+                context.Response.Cookies.Add(authCookie);
+            }
+
             WriteResponse(context, result);
         }
 
