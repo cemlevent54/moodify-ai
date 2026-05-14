@@ -3,13 +3,17 @@ using System.Web;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json;
+using NLog;
 using moodify_ai_app.Infrastructure;
 
 namespace moodify_ai_app.Services
 {
     public class SpotifyService
     {
+        private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
+
         public string GetSpotifyAuthUrl(string state)
         {
             var clientId = EnvReader.SpotifyClientId;
@@ -22,9 +26,9 @@ namespace moodify_ai_app.Services
             }
 
             var redirectUri = HttpUtility.UrlEncode(redirectUriValue.Trim());
-            var scopes = HttpUtility.UrlEncode("playlist-modify-public playlist-modify-private user-read-private user-read-email");
+            var scopes = HttpUtility.UrlEncode("playlist-modify-public playlist-modify-private user-read-private user-read-email user-library-modify user-library-read");
             
-            return $"https://accounts.spotify.com/authorize?response_type=code&client_id={clientId}&scope={scopes}&redirect_uri={redirectUri}&state={state}";
+            return $"https://accounts.spotify.com/authorize?response_type=code&client_id={clientId}&scope={scopes}&redirect_uri={redirectUri}&state={state}&show_dialog=true";
         }
 
         public async Task<SpotifyTokenResponse> ExchangeCodeForTokensAsync(string code)
@@ -107,6 +111,86 @@ namespace moodify_ai_app.Services
                 return JsonConvert.DeserializeObject<SpotifyProfile>(responseContent);
             }
         }
+
+        public async Task<string> SearchTrackAsync(string accessToken, string query)
+        {
+            using (var client = new HttpClient())
+            {
+                client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+                
+                var response = await client.GetAsync($"https://api.spotify.com/v1/search?q={Uri.EscapeDataString(query)}&type=track&limit=1");
+                var responseContent = await response.Content.ReadAsStringAsync();
+
+                if (!response.IsSuccessStatusCode) return null;
+
+                var data = JsonConvert.DeserializeObject<dynamic>(responseContent);
+                var items = data.tracks.items;
+                if (items.Count > 0)
+                {
+                    return items[0].uri;
+                }
+                return null;
+            }
+        }
+
+        public async Task<string> CreateFullPlaylistAsync(string accessToken, string playlistName, List<string> uris)
+        {
+            using (var client = new HttpClient())
+            {
+                client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+
+                // 1. Get real User ID from /me
+                var profileResponse = await client.GetAsync("https://api.spotify.com/v1/me");
+                if (!profileResponse.IsSuccessStatusCode) 
+                {
+                    var profileError = await profileResponse.Content.ReadAsStringAsync();
+                    throw new Exception($"Failed to get Spotify profile: {profileError}");
+                }
+                var profileData = JsonConvert.DeserializeObject<dynamic>(await profileResponse.Content.ReadAsStringAsync());
+                string spotifyUserId = profileData.id;
+
+                _logger.Info($"Creating playlist for Spotify ID: {spotifyUserId}");
+
+                // 2. Create Playlist (Public olarak deniyoruz, 403 hatalarını aşmak için daha esnek)
+                var createBody = new Dictionary<string, object>
+                {
+                    { "name", playlistName },
+                    { "description", "Moodify AI tarafından oluşturuldu." },
+                    { "public", true }
+                };
+                
+                var createRes = await client.PostAsync("https://api.spotify.com/v1/me/playlists", 
+                    new StringContent(JsonConvert.SerializeObject(createBody), System.Text.Encoding.UTF8, "application/json"));
+                
+                var createContent = await createRes.Content.ReadAsStringAsync();
+                if (!createRes.IsSuccessStatusCode) throw new Exception($"Playlist creation failed: {createContent}");
+
+                var playlistData = JsonConvert.DeserializeObject<dynamic>(createContent);
+                string playlistId = playlistData.id;
+
+                // 3. Wait a bit (Spotify sync delay)
+                await Task.Delay(1000);
+
+                // 4. Add Tracks (if any)
+                if (uris != null && uris.Count > 0)
+                {
+                    _logger.Info($"Adding {uris.Count} tracks to new playlist {playlistId}");
+                    
+                    var addBody = new { uris = uris };
+                    var addRes = await client.PostAsync($"https://api.spotify.com/v1/playlists/{playlistId}/items", 
+                        new StringContent(JsonConvert.SerializeObject(addBody), System.Text.Encoding.UTF8, "application/json"));
+                    
+                    if (!addRes.IsSuccessStatusCode)
+                    {
+                        var addError = await addRes.Content.ReadAsStringAsync();
+                        _logger.Error($"Failed to add tracks: {addError}");
+                    }
+                }
+
+                return playlistId;
+            }
+        }
+
     }
 
     public class SpotifyProfile

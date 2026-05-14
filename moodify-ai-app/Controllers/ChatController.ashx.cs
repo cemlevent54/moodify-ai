@@ -109,11 +109,17 @@ namespace moodify_ai_app.Controllers
                     return;
                 }
 
-                var messages = new ChatRepository().GetSessionMessages(sessionId);
-                // messages is List<(int senderType, string content)>
+                var messages = new ChatRepository().GetSessionMessagesFull(sessionId);
                 var result = messages.Select(m => new {
-                    role = m.Item1 == 1 ? "user" : "assistant",
-                    text = m.Item2
+                    role = (int)m.Role == 1 ? "user" : "assistant",
+                    text = (string)m.Content,
+                    isActionable = (bool)m.IsActionable,
+                    hasAction = (Guid?)m.DraftId != null,
+                    actionData = (Guid?)m.DraftId != null ? new { 
+                        draftId = m.DraftId, 
+                        playlistName = m.PlaylistName,
+                        songs = m.Songs 
+                    } : null
                 }).ToList();
 
                 WriteResponse(context, ApiResponse<object>.CreateSuccess(result));
@@ -176,6 +182,7 @@ namespace moodify_ai_app.Controllers
                 }
 
                 // 3. Save user message
+                _logger.Info($"Saving user message for session {sessionId}");
                 chatRepository.SaveMessage(sessionId, 1, dto.Content);
 
                 // 4. Get history and Spotify status
@@ -217,7 +224,31 @@ namespace moodify_ai_app.Controllers
                                 try
                                 {
                                     var json = JsonConvert.DeserializeObject<dynamic>(dataPart);
-                                    string content = json.choices[0].delta.content;
+                                    string content = "";
+                                    
+                                    string provider = AiConfig.GetActiveProvider();
+                                    if (provider == "GEMINI")
+                                    {
+                                        var candidates = json.candidates;
+                                        if (candidates != null)
+                                        {
+                                            foreach (var cand in candidates)
+                                            {
+                                                if (cand.content?.parts != null)
+                                                {
+                                                    foreach (var part in cand.content.parts)
+                                                    {
+                                                        content += (string)part.text ?? "";
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    else // OpenRouter / OpenAI
+                                    {
+                                        content = json.choices?[0]?.delta?.content ?? "";
+                                    }
+
                                     if (!string.IsNullOrEmpty(content))
                                     {
                                         fullResponseBuilder.Append(content);
@@ -231,10 +262,13 @@ namespace moodify_ai_app.Controllers
 
                         // 6. Finalize: Save AI message and handle actions
                         string finalFullText = fullResponseBuilder.ToString();
+                        _logger.Info($"Final text gathered: {finalFullText.Length} chars. Parsing...");
                         var parsed = new AiService().ParseAiResponse(finalFullText);
                         bool isActionable = parsed.ActionData != null;
 
+                        _logger.Info($"Saving AI message for session {sessionId}. Actionable: {isActionable}");
                         Guid aiMessageId = chatRepository.SaveMessage(sessionId, 2, parsed.Text, isActionable, (object)parsed.ActionData);
+                        _logger.Info($"AI message saved with ID: {aiMessageId}");
 
                         object finalActionData = null;
                         if (isActionable)
@@ -247,12 +281,16 @@ namespace moodify_ai_app.Controllers
                                 {
                                     string playlistName = parsed.ActionData.playlist_name ?? "Moodify Listesi";
                                     Guid draftId = chatRepository.CreatePendingPlaylist(sessionId, playlistName, songs, aiMessageId);
-                                    finalActionData = new { draftId = draftId, playlistName = playlistName };
+                                    finalActionData = new { 
+                                        draftId = draftId, 
+                                        playlistName = playlistName,
+                                        songs = songs
+                                    };
                                 }
                             }
                         }
 
-                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, hasAction = finalActionData != null, actionData = finalActionData })}\n\n");
+                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, text = parsed.Text, hasAction = finalActionData != null, actionData = finalActionData })}\n\n");
                         context.Response.Flush();
                     }
                 }

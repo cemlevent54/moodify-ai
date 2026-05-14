@@ -64,6 +64,8 @@ namespace moodify_ai_app
             // --- SPOTIFY OAUTH ---
             routes.Add(new Route("api/spotify/authorize", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             routes.Add(new Route("api/spotify/status", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            routes.Add(new Route("api/spotify/match-songs", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            routes.Add(new Route("api/spotify/save-playlist", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             routes.Add(new Route("callback", new HttpHandlerRoute("~/Controllers/SpotifyCallbackHandler.ashx")));
         }
     }

@@ -9,9 +9,9 @@ namespace moodify_ai_app.Infrastructure
         public static string JwtIssuer => GetValue("JWT_ISSUER");
         public static string JwtAudience => GetValue("JWT_AUDIENCE");
 
-        // AI Provider Settings
-        public static string AiProviderUrl => GetValue("AI_PROVIDER_URL");
-        public static string AiProviderApiKey => GetValue("AI_PROVIDER_API_KEY");
+        // AI Provider Keys (Values are in .env)
+        public static string OpenRouterApiKey => GetValue("OPENROUTER_API_KEY");
+        public static string GeminiApiKey => GetValue("GEMINI_API_KEY");
 
         // Spotify Settings
         public static string SpotifyClientId => GetValue("SPOTIFY_CLIENT_ID");

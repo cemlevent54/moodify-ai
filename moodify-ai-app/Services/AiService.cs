@@ -17,18 +17,72 @@ namespace moodify_ai_app.Services
 
         public async Task<HttpResponseMessage> GetAiStreamResponseAsync(List<(string Role, string Content)> history, bool isSpotifyConnected = false, string spotifyName = null)
         {
-            var apiKey = EnvReader.AiProviderApiKey;
-            var apiUrl = EnvReader.AiProviderUrl;
+            var provider = AiConfig.GetActiveProvider();
+            
+            if (provider == "GEMINI")
+            {
+                return await GetGeminiStreamResponse(history, isSpotifyConnected, spotifyName);
+            }
+            else // Default to OPENROUTER
+            {
+                return await GetOpenRouterStreamResponse(history, isSpotifyConnected, spotifyName);
+            }
+        }
+
+        private async Task<HttpResponseMessage> GetOpenRouterStreamResponse(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName)
+        {
+            var apiKey = EnvReader.OpenRouterApiKey;
+            var apiUrl = AiConfig.OpenRouter.Url;
+            var model = AiConfig.OpenRouter.Model;
 
             var requestBody = new
             {
-                model = "google/gemini-2.0-flash-exp:free",
+                model = model,
                 messages = BuildMessages(history, isSpotifyConnected, spotifyName),
                 stream = true
             };
 
-            var request = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
+            var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
             request.Headers.Add("Authorization", $"Bearer {apiKey}");
+            request.Content = new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json");
+
+            return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        }
+
+        private async Task<HttpResponseMessage> GetGeminiStreamResponse(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName)
+        {
+            var apiKey = EnvReader.GeminiApiKey;
+            var model = AiConfig.Gemini.Model;
+            var apiUrl = $"{AiConfig.Gemini.BaseUrl}/{model}:streamGenerateContent?alt=sse&key={apiKey}";
+
+            var messages = BuildMessages(history, isSpotifyConnected, spotifyName);
+            
+            // 1. Extract System Instruction (The first message)
+            dynamic systemMsg = messages[0];
+            var systemInstruction = new
+            {
+                parts = new[] { new { text = (string)systemMsg.content } }
+            };
+
+            // 2. Map History (Exclude system message)
+            var contents = new List<object>();
+            for (int i = 1; i < messages.Count; i++)
+            {
+                dynamic msg = messages[i];
+                contents.Add(new
+                {
+                    role = (string)msg.role == "assistant" ? "model" : "user",
+                    parts = new[] { new { text = (string)msg.content } }
+                });
+            }
+
+            var requestBody = new 
+            { 
+                systemInstruction = systemInstruction,
+                contents = contents 
+            };
+
+            var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
             request.Content = new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json");
 
             return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
@@ -38,44 +92,87 @@ namespace moodify_ai_app.Services
         {
             try
             {
-                var apiKey = EnvReader.AiProviderApiKey;
-                var apiUrl = EnvReader.AiProviderUrl;
-                var model = "google/gemma-7b-it:free"; // Ücretsiz model
-
-                if (string.IsNullOrEmpty(apiKey) || string.IsNullOrEmpty(apiUrl))
+                var provider = AiConfig.GetActiveProvider();
+                if (provider == "GEMINI")
                 {
-                    throw new Exception("AI Provider settings (URL or API Key) are missing in .env file.");
+                    return await GetGeminiResponse(history, isSpotifyConnected, spotifyName);
                 }
-
-                var requestBody = new
+                else
                 {
-                    model = "openrouter/auto", 
-                    messages = BuildMessages(history, isSpotifyConnected, spotifyName)
-                };
-
-                var request = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
-                request.Headers.Add("Authorization", $"Bearer {apiKey}");
-                request.Content = new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json");
-
-                var response = await _httpClient.SendAsync(request);
-                var responseContent = await response.Content.ReadAsStringAsync();
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    _logger.Error($"OpenRouter API Error: {response.StatusCode} - {responseContent}");
-                    return "Üzgünüm, şu an sana yardımcı olamıyorum. Lütfen daha sonra tekrar dene.";
+                    return await GetOpenRouterResponse(history, isSpotifyConnected, spotifyName);
                 }
-
-                var jsonResponse = JsonConvert.DeserializeObject<dynamic>(responseContent);
-                string aiText = jsonResponse.choices[0].message.content;
-
-                return aiText;
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "Error calling AI provider");
-                return "Bağlantı sırasında bir hata oluştu.";
+                _logger.Error(ex, "Error in GetAiResponseAsync");
+                return "Üzgünüm, şu an yanıt veremiyorum.";
             }
+        }
+
+        private async Task<string> GetOpenRouterResponse(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName)
+        {
+            var apiKey = EnvReader.OpenRouterApiKey;
+            var apiUrl = AiConfig.OpenRouter.Url;
+            var model = AiConfig.OpenRouter.Model;
+
+            var requestBody = new
+            {
+                model = model,
+                messages = BuildMessages(history, isSpotifyConnected, spotifyName)
+            };
+
+            var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
+            request.Headers.Add("Authorization", $"Bearer {apiKey}");
+            request.Content = new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json");
+
+            var response = await _httpClient.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            var jsonResponse = await response.Content.ReadAsStringAsync();
+            var data = JsonConvert.DeserializeObject<dynamic>(jsonResponse);
+            return data.choices[0].message.content;
+        }
+
+        private async Task<string> GetGeminiResponse(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName)
+        {
+            var apiKey = EnvReader.GeminiApiKey;
+            var model = AiConfig.Gemini.Model;
+            var apiUrl = $"{AiConfig.Gemini.BaseUrl}/{model}:generateContent?key={apiKey}";
+
+            var messages = BuildMessages(history, isSpotifyConnected, spotifyName);
+            
+            // 1. Extract System Instruction
+            dynamic systemMsg = messages[0];
+            var systemInstruction = new
+            {
+                parts = new[] { new { text = (string)systemMsg.content } }
+            };
+
+            // 2. Map History
+            var contents = new List<object>();
+            for (int i = 1; i < messages.Count; i++)
+            {
+                dynamic msg = messages[i];
+                contents.Add(new
+                {
+                    role = (string)msg.role == "assistant" ? "model" : "user",
+                    parts = new[] { new { text = (string)msg.content } }
+                });
+            }
+
+            var requestBody = new 
+            { 
+                systemInstruction = systemInstruction,
+                contents = contents 
+            };
+
+            var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
+            request.Content = new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json");
+
+            var response = await _httpClient.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            var jsonResponse = await response.Content.ReadAsStringAsync();
+            var data = JsonConvert.DeserializeObject<dynamic>(jsonResponse);
+            return data.candidates[0].content.parts[0].text;
         }
 
         private List<object> BuildMessages(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName)

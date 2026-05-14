@@ -162,23 +162,151 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderActionCard(actionData, parentDiv) {
         if (!actionData) return;
         
-        const dId = actionData.draftId || actionData.DraftId;
         const pName = actionData.playlistName || actionData.PlaylistName || "Müzik Listesi";
 
         const actionCard = document.createElement("div");
-        actionCard.className = "ai-action-card";
+        actionCard.className = "ai-action-card fade-in";
         actionCard.innerHTML = `
             <div class="playlist-info">
-                <span>Önerilen Liste:</span>
-                <span class="playlist-name">${pName}</span>
+                <i class="fab fa-spotify" style="color: #1DB954; font-size: 1.2rem;"></i>
+                <div style="display: flex; flex-direction: column;">
+                    <span style="font-size: 0.75rem; color: #b3b3b3;">Harika bir önerim var!</span>
+                    <span class="playlist-name">${pName}</span>
+                </div>
             </div>
-            <button class="spotify-save-btn" onclick="executeSpotifyAction('${dId}', this)">
-                <span class="material-symbols-rounded">library_add</span>
-                Spotify'a Kaydet
-            </button>
+            <div class="action-buttons-row">
+                <button class="btn-action primary spotify-prep-btn">
+                    <span class="material-symbols-rounded">library_add</span>
+                    Spotify'a Kaydet
+                </button>
+                <button class="btn-action secondary continue-chat-btn">
+                    Devam Et
+                </button>
+            </div>
         `;
-        const details = parentDiv.querySelector(".chat-details");
-        if (details) details.appendChild(actionCard);
+        
+        const contentDiv = parentDiv.querySelector(".chat-content");
+        if (contentDiv) contentDiv.appendChild(actionCard);
+
+        // Devam et butonu kartı kapatır
+        actionCard.querySelector(".continue-chat-btn").addEventListener("click", () => {
+            actionCard.style.opacity = "0";
+            actionCard.style.transform = "translateY(10px)";
+            setTimeout(() => actionCard.remove(), 300);
+        });
+
+        // Spotify'a kaydet hazırlık ekranını açar
+        actionCard.querySelector(".spotify-prep-btn").addEventListener("click", () => {
+            showPlaylistPreparation(actionCard, actionData);
+        });
+    }
+
+    async function showPlaylistPreparation(cardContainer, actionData) {
+        // Kartın içeriğini temizle ve hazırlık ekranını koy
+        cardContainer.innerHTML = `
+            <div class="playlist-prep-container fade-in">
+                <div class="prep-header">
+                    <span style="display: block; margin-bottom: 8px; font-size: 0.8rem; color: #b3b3b3;">Liste İsmini Düzenle</span>
+                    <input type="text" id="prep-playlist-name" value="${actionData.playlistName || actionData.PlaylistName || "Yeni Listem"}">
+                </div>
+                <div class="song-preview-list" id="prep-song-list">
+                    <div style="text-align: center; padding: 20px;">
+                        <div class="spinner" style="margin: 0 auto 10px;"></div>
+                        <span style="font-size: 0.8rem; color: #b3b3b3;">Şarkılar Spotify ile eşleştiriliyor...</span>
+                    </div>
+                </div>
+                <div class="action-buttons-row">
+                    <button class="btn-action primary" id="final-save-btn" disabled>
+                        <i class="fab fa-spotify"></i> Oluştur ve Kaydet
+                    </button>
+                    <button class="btn-action secondary" id="cancel-prep-btn">
+                        İptal
+                    </button>
+                </div>
+            </div>
+        `;
+
+        const songListContainer = document.getElementById("prep-song-list");
+        const cancelBtn = document.getElementById("cancel-prep-btn");
+        const finalSaveBtn = document.getElementById("final-save-btn");
+
+        cancelBtn.onclick = () => {
+            // Basitçe kartı kapat veya ilk haline döndür (Şimdilik kapatıyoruz)
+            cardContainer.remove();
+        };
+
+        // Şarkıları eşleştir
+        try {
+            const songs = actionData.songs || actionData.Songs || [];
+            const response = await fetch('/api/spotify/match-songs', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ songs: songs })
+            });
+            const matchedData = await response.json();
+
+            if (matchedData.success) {
+                songListContainer.innerHTML = "";
+                matchedData.results.forEach(song => {
+                    const item = document.createElement("div");
+                    item.className = "song-preview-item";
+                    item.innerHTML = `
+                        <span>${song.originalName}</span>
+                        <span class="status ${song.found ? 'found' : 'not-found'}">
+                            ${song.found ? 'Eşleşti' : 'Bulunamadı'}
+                        </span>
+                    `;
+                    songListContainer.appendChild(item);
+                });
+                finalSaveBtn.disabled = false;
+                
+                finalSaveBtn.onclick = async () => {
+                    const newName = document.getElementById("prep-playlist-name").value;
+                    finalSaveBtn.disabled = true;
+                    finalSaveBtn.innerHTML = '<div class="spinner"></div> Oluşturuluyor...';
+                    
+                    const saveRes = await fetch('/api/spotify/save-playlist', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            draftId: actionData.draftId || actionData.DraftId,
+                            customName: newName,
+                            matchedUris: matchedData.results.filter(r => r.found).map(r => r.uri)
+                        })
+                    });
+                    const saveResult = await saveRes.json();
+                    
+                    if (saveResult.success) {
+                        const playlistId = saveResult.data.spotifyUrl.split('/').pop();
+                        cardContainer.innerHTML = `
+                            <div style="text-align: center; padding: 10px;" class="fade-in">
+                                <i class="fas fa-check-circle" style="color: #1DB954; font-size: 1.5rem; margin-bottom: 10px;"></i>
+                                <p style="font-size: 0.9rem; margin-bottom: 10px;">Liste Başarıyla Oluşturuldu!</p>
+                                <iframe style="border-radius:12px" 
+                                    src="https://open.spotify.com/embed/playlist/${playlistId}?utm_source=generator&theme=0" 
+                                    width="100%" height="152" frameBorder="0" allowfullscreen="" 
+                                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" 
+                                    loading="lazy">
+                                </iframe>
+                                <div style="display: flex; flex-direction: column; gap: 8px;">
+                                    <a href="${saveResult.data.spotifyUrl}" target="_blank" class="btn-action primary" style="width: 100%; text-decoration: none; text-align: center;">
+                                        <i class="fab fa-spotify"></i> Playlisti Görüntüle
+                                    </a>
+                                    <button class="btn-action secondary continue-chat-btn" style="width: 100%;">Sohbete Devam Et</button>
+                                </div>
+                            </div>
+                        `;
+                        cardContainer.querySelector(".continue-chat-btn").onclick = () => cardContainer.remove();
+                    } else {
+                        alert("Hata: " + (saveResult.message || "Liste oluşturulamadı."));
+                        finalSaveBtn.disabled = false;
+                        finalSaveBtn.innerHTML = '<i class="fab fa-spotify"></i> Tekrar Dene';
+                    }
+                };
+            }
+        } catch (error) {
+            songListContainer.innerHTML = `<p style="color: #ff4d4d; font-size: 0.8rem; text-align: center;">Eşleştirme sırasında hata oluştu.</p>`;
+        }
     }
 
     async function handleOutgoingChat() {
@@ -186,7 +314,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const userText = chatInput.value.trim();
         if(!userText) return;
 
+        // Immediately disable to prevent spam
         chatInput.value = "";
+        chatInput.disabled = true;
+        sendButton.disabled = true;
+        sendButton.style.opacity = "0.5";
+        sendButton.style.cursor = "not-allowed";
+        
         chatInput.style.height = `55px`; 
 
         const outgoingChatDiv = renderMessage("user", userText);
@@ -272,7 +406,9 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
 
                             if (data.done) {
-                                // Stream finished, check for actions
+                                if (data.text) {
+                                    aiContentP.innerHTML = data.text.replaceAll('\n', '<br>');
+                                }
                                 if (data.hasAction && data.actionData) {
                                     renderActionCard(data.actionData, aiMsgDiv);
                                     chatContainer.scrollTo(0, chatContainer.scrollHeight);
@@ -289,9 +425,11 @@ document.addEventListener('DOMContentLoaded', () => {
             chatContainer.appendChild(errorDiv);
         } finally {
             // Re-enable input and button
+            chatInput.disabled = false;
             sendButton.disabled = false;
             sendButton.style.opacity = "1";
             sendButton.style.cursor = "pointer";
+            chatInput.focus();
         }
     }
 
@@ -379,13 +517,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 const data = result.data === undefined ? result.Data : result.data;
 
                 if (success && data) {
-                    data.forEach(msg => {
+                    data.forEach((msg, index) => {
                         const mRole = msg.role || msg.Role;
                         const mText = msg.text || msg.Text;
-                        
+                        const isActionable = msg.isActionable || msg.IsActionable;
+                        const hasAction = msg.hasAction || msg.HasAction;
+                        const actionData = msg.actionData || msg.ActionData;
+
                         if (mRole && mText) {
                             const msgDiv = renderMessage(mRole, mText);
                             chatContainer.appendChild(msgDiv);
+
+                            // Auto-show action card for last message if pending
+                            if (index === data.length - 1 && isActionable && hasAction) {
+                                renderActionCard(actionData, msgDiv);
+                            }
                         }
                     });
                     chatContainer.scrollTo(0, chatContainer.scrollHeight);

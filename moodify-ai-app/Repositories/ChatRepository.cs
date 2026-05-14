@@ -91,6 +91,47 @@ namespace moodify_ai_app.Repositories
             finally { DbConnectionHelper.SafeClose(connection); }
         }
 
+        public List<dynamic> GetSessionMessagesFull(Guid sessionId, int limit = 50)
+        {
+            var messages = new List<dynamic>();
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = @"
+                    SELECT m.sender_type, m.content, m.is_actionable, m.action_data, p.playlist_id as draft_id, p.proposed_name, p.raw_songs_data
+                    FROM messages m
+                    LEFT JOIN playlists p ON m.message_id = p.trigger_message_id
+                    WHERE m.session_id = @sid 
+                    ORDER BY m.sent_at ASC 
+                    LIMIT @limit";
+                
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    command.Parameters.AddWithValue("@limit", limit);
+                    using (var reader = command.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            messages.Add(new {
+                                Role = reader.GetInt32(0),
+                                Content = reader.GetString(1),
+                                IsActionable = reader.GetBoolean(2),
+                                ActionData = reader.IsDBNull(3) ? null : JsonConvert.DeserializeObject<dynamic>(reader.GetString(3)),
+                                DraftId = reader.IsDBNull(4) ? (Guid?)null : reader.GetGuid(4),
+                                PlaylistName = reader.IsDBNull(5) ? null : reader.GetString(5),
+                                Songs = reader.IsDBNull(6) ? null : JsonConvert.DeserializeObject<List<string>>(reader.GetString(6))
+                            });
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, "Error fetching full messages"); }
+            finally { DbConnectionHelper.SafeClose(connection); }
+            return messages;
+        }
+
         public List<(int Role, string Content)> GetSessionMessages(Guid sessionId, int limit = 10)
         {
             var messages = new List<(int Role, string Content)>();

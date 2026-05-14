@@ -56,8 +56,8 @@ namespace moodify_ai_app.Controllers
                     ? spotifyProfile.DisplayName 
                     : spotifyProfile.Id;
 
-                // Veritabanına kaydet
-                bool success = _userRepository.UpdateSpotifyTokens(currentUser.UserId, spotifyDisplayName, tokens.RefreshToken);
+                // Veritabanına kaydet (Kritik: Spotify ID'sini kaydetmeliyiz, DisplayName değil)
+                bool success = _userRepository.UpdateSpotifyTokens(currentUser.UserId, spotifyProfile.Id, tokens.RefreshToken);
 
                 if (success)
                 {

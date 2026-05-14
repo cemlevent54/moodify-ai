@@ -115,7 +115,7 @@ namespace moodify_ai_app.Repositories
             finally { DbConnectionHelper.SafeClose(connection); }
         }
 
-        public (bool IsConnected, string SpotifyUsername) GetSpotifyStatus(Guid userId)
+        public SpotifyUserStatus GetSpotifyStatus(Guid userId)
         {
             NpgsqlConnection connection = null;
             try
@@ -129,16 +129,17 @@ namespace moodify_ai_app.Repositories
                     {
                         if (reader.Read())
                         {
-                            string sid = reader.IsDBNull(0) ? null : reader.GetString(0);
-                            string rt = reader.IsDBNull(1) ? null : reader.GetString(1);
-                            return (!string.IsNullOrEmpty(rt), sid);
+                            return new SpotifyUserStatus {
+                                SpotifyUsername = reader.IsDBNull(0) ? null : reader.GetString(0),
+                                RefreshToken = reader.IsDBNull(1) ? null : reader.GetString(1)
+                            };
                         }
                     }
                 }
             }
             catch (Exception ex) { _logger.Error(ex, "Error checking Spotify status"); }
             finally { DbConnectionHelper.SafeClose(connection); }
-            return (false, null);
+            return new SpotifyUserStatus();
         }
         public string GetRefreshToken(Guid userId)
         {
@@ -180,5 +181,13 @@ namespace moodify_ai_app.Repositories
             catch (Exception ex) { _logger.Error(ex, "Error updating Spotify tokens"); return false; }
             finally { DbConnectionHelper.SafeClose(connection); }
         }
+    }
+
+    public class SpotifyUserStatus
+    {
+        public string SpotifyUsername { get; set; }
+        public string RefreshToken { get; set; }
+        public bool IsConnected => !string.IsNullOrEmpty(RefreshToken);
+        public string AccessToken { get; set; }
     }
 }
