@@ -17,9 +17,14 @@ namespace moodify_ai_app.Services
         public JwtService()
         {
             // Değerler Global.asax'ta yüklenen .env dosyasından okunacak
-            _secretKey = Environment.GetEnvironmentVariable("JWT_SECRET_KEY") ?? "moodify_ai_super_secret_fallback_key_2026_!@#";
-            _issuer = Environment.GetEnvironmentVariable("JWT_ISSUER") ?? "MoodifyAI";
-            _audience = Environment.GetEnvironmentVariable("JWT_AUDIENCE") ?? "MoodifyAI_Users";
+            _secretKey = Environment.GetEnvironmentVariable("JWT_SECRET_KEY");
+            _issuer = Environment.GetEnvironmentVariable("JWT_ISSUER");
+            _audience = Environment.GetEnvironmentVariable("JWT_AUDIENCE");
+
+            if (string.IsNullOrEmpty(_secretKey) || string.IsNullOrEmpty(_issuer) || string.IsNullOrEmpty(_audience))
+            {
+                throw new InvalidOperationException("JWT_SECRET_KEY, JWT_ISSUER ve JWT_AUDIENCE değerleri .env dosyasında bulunamadı.");
+            }
         }
 
         public string GenerateAccessToken(Guid userId, string username, string email)
@@ -55,7 +60,7 @@ namespace moodify_ai_app.Services
                 return Convert.ToBase64String(randomNumber);
             }
         }
-        
+
         public ClaimsPrincipal ValidateToken(string token)
         {
             var tokenHandler = new JwtSecurityTokenHandler();

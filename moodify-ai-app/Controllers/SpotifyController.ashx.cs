@@ -113,79 +113,54 @@ namespace moodify_ai_app.Controllers
 
         private async Task HandleMatchSongs(HttpContext context, CurrentUser user)
         {
-            context.Response.ContentType = "application/json";
-            
-            var accessToken = await GetValidAccessToken(user.UserId);
-            if (string.IsNullOrEmpty(accessToken))
+            try
             {
-                context.Response.Write(JsonConvert.SerializeObject(new { success = false, message = "Spotify bağlı değil." }));
-                return;
-            }
+                string json;
+                using (var reader = new StreamReader(context.Request.InputStream))
+                {
+                    json = await reader.ReadToEndAsync();
+                }
 
-            string json;
-            using (var reader = new StreamReader(context.Request.InputStream))
+                var request = JsonConvert.DeserializeObject<dynamic>(json);
+                List<string> songs = request.songs.ToObject<List<string>>();
+
+                var results = await _spotifyService.MatchSongsAsync(user.UserId, songs);
+                
+                context.Response.ContentType = "application/json";
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new { results = results })));
+            }
+            catch (Exception ex)
             {
-                json = await reader.ReadToEndAsync();
+                context.Response.ContentType = "application/json";
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError(ex.Message)));
             }
-
-            var request = JsonConvert.DeserializeObject<dynamic>(json);
-            List<string> songs = request.songs.ToObject<List<string>>();
-            
-            var results = new List<object>();
-            foreach (var song in songs)
-            {
-                var uri = await _spotifyService.SearchTrackAsync(accessToken, song);
-                results.Add(new { originalName = song, uri = uri, found = uri != null });
-            }
-
-            context.Response.Write(JsonConvert.SerializeObject(new { success = true, results = results }));
         }
 
         private async Task HandleSavePlaylist(HttpContext context, CurrentUser user)
         {
-            context.Response.ContentType = "application/json";
-            
-            var accessToken = await GetValidAccessToken(user.UserId);
-            var status = _userRepository.GetSpotifyStatus(user.UserId);
-
-            if (string.IsNullOrEmpty(accessToken))
-            {
-                context.Response.Write(JsonConvert.SerializeObject(new { success = false, message = "Spotify bağlı değil." }));
-                return;
-            }
-
-            string json;
-            using (var reader = new StreamReader(context.Request.InputStream))
-            {
-                json = await reader.ReadToEndAsync();
-            }
-
-            var request = JsonConvert.DeserializeObject<dynamic>(json);
-            string customName = request.customName;
-            List<string> uris = request.matchedUris.ToObject<List<string>>();
-
-            _logger.Info($"Attempting to create and populate playlist for user {user.UserId}");
-
             try
             {
-                // Tek bir servis çağrısı ile hem oluşturma hem de ekleme yapıyoruz
-                var playlistId = await _spotifyService.CreateFullPlaylistAsync(accessToken, customName, uris);
+                string json;
+                using (var reader = new StreamReader(context.Request.InputStream))
+                {
+                    json = await reader.ReadToEndAsync();
+                }
 
-                context.Response.Write(JsonConvert.SerializeObject(new { 
-                    success = true, 
-                    message = "",
-                    data = new { 
-                        spotifyUrl = $"https://open.spotify.com/playlist/{playlistId}" 
-                    } 
-                }));
+                var request = JsonConvert.DeserializeObject<dynamic>(json);
+                string customName = request.customName;
+                List<string> uris = request.matchedUris.ToObject<List<string>>();
+
+                var playlistId = await _spotifyService.CreatePlaylistForUserAsync(user.UserId, customName, uris);
+
+                context.Response.ContentType = "application/json";
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new { 
+                    spotifyUrl = $"https://open.spotify.com/playlist/{playlistId}" 
+                })));
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "Failed to create full playlist flow");
-                context.Response.Write(JsonConvert.SerializeObject(new { 
-                    success = false, 
-                    message = $"İşlem başarısız: {ex.Message}" 
-                }));
+                context.Response.ContentType = "application/json";
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError(ex.Message)));
             }
         }
     }

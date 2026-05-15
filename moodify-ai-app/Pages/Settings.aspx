@@ -90,7 +90,7 @@
                     </div>
                     <div class="spotify-status">
                         <div style="display: flex; align-items: center; gap: 15px;">
-                            <img id="imgSpotifyAvatar" runat="server" src="/assets/default-avatar.png" style="width: 50px; height: 50px; border-radius: 50%; border: 2px solid #1DB954; object-fit: cover; display: none;" />
+                            <img id="imgSpotifyAvatar" runat="server" src="/assets/default-avatar.png" alt="Spotify Profil Resmi" style="width: 50px; height: 50px; border-radius: 50%; border: 2px solid #1DB954; object-fit: cover; display: none;" />
                             <div class="status-info">
                                 <p style="margin: 0; font-weight: 600;">Spotify Hesabın</p>
                                 <p id="lblSpotifyUsername" runat="server" style="margin: 5px 0 0 0; font-size: 0.9rem; color: #aaa;">Henüz bağlanmadı.</p>

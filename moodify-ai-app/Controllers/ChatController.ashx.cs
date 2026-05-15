@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text;
 using System.Web;
 using Newtonsoft.Json;
 using NLog;
@@ -171,167 +172,21 @@ namespace moodify_ai_app.Controllers
                 context.Response.Buffer = false;
                 context.Response.CacheControl = "no-cache";
 
-                var chatRepository = new ChatRepository();
-                var sessionId = dto.SessionId;
-
-                // 2. Session check/create
-                if (sessionId == Guid.Empty)
-                {
-                    string title = dto.Content.Length > 30 ? dto.Content.Substring(0, 30) + "..." : dto.Content;
-                    sessionId = chatRepository.CreateSession(dto.UserId, title);
-                }
-
-                // 3. Save user message
-                _logger.Info($"Saving user message for session {sessionId}");
-                chatRepository.SaveMessage(sessionId, 1, dto.Content);
-
-                // 4. Get history and Spotify status
-                var historyRecords = chatRepository.GetSessionMessages(sessionId, 10);
-                var historyForAi = historyRecords.Select(r => (
-                    Role: r.Role == 1 ? "user" : (r.Role == 2 ? "assistant" : "system"),
-                    Content: r.Content
-                )).ToList();
-
-                var spotifyStatus = new UserRepository().GetSpotifyStatus(dto.UserId);
-
-                // 5. Start Streaming from AI
-                _logger.Info($"Starting AI stream for user {dto.UserId}");
-                using (var aiResponse = await _aiService.GetAiStreamResponseAsync(historyForAi, spotifyStatus.IsConnected, spotifyStatus.SpotifyUsername))
-                {
-                    if (!aiResponse.IsSuccessStatusCode)
-                    {
-                        var errorMsg = await aiResponse.Content.ReadAsStringAsync();
-                        _logger.Error($"AI Provider returned error: {aiResponse.StatusCode} - {errorMsg}");
-                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { error = "AI sağlayıcısı hata döndürdü." })}\n\n");
+                var chatService = new ChatService();
+                var result = await chatService.ProcessStreamingChatAsync(
+                    dto.UserId, 
+                    dto.SessionId, 
+                    dto.Content,
+                    async (chunk) => {
+                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { text = chunk, sessionId = dto.SessionId })}\n\n");
                         context.Response.Flush();
-                        return;
+                        await Task.CompletedTask;
                     }
+                );
 
-                    using (var stream = await aiResponse.Content.ReadAsStreamAsync())
-                    using (var reader = new StreamReader(stream))
-                    {
-                        var fullResponseBuilder = new System.Text.StringBuilder();
-
-                        while (!reader.EndOfStream)
-                        {
-                            var line = await reader.ReadLineAsync();
-                            if (string.IsNullOrWhiteSpace(line)) continue;
-                            if (line.StartsWith("data: "))
-                            {
-                                var dataPart = line.Substring(6);
-                                _logger.Debug($"AI Stream Raw Data: {dataPart}");
-                                if (dataPart == "[DONE]") break;
-
-                                try
-                                {
-                                    var json = JsonConvert.DeserializeObject<dynamic>(dataPart);
-                                    string content = "";
-                                    
-                                    string provider = AiConfig.GetActiveProvider();
-                                    if (provider == "GEMINI")
-                                    {
-                                        var candidates = json.candidates;
-                                        if (candidates != null)
-                                        {
-                                            foreach (var cand in candidates)
-                                            {
-                                                if (cand.content?.parts != null)
-                                                {
-                                                    foreach (var part in cand.content.parts)
-                                                    {
-                                                        content += (string)part.text ?? "";
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    else // OpenRouter / OpenAI
-                                    {
-                                        content = json.choices?[0]?.delta?.content ?? "";
-                                    }
-
-                                    if (!string.IsNullOrEmpty(content))
-                                    {
-                                        fullResponseBuilder.Append(content);
-                                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { text = content, sessionId = sessionId })}\n\n");
-                                        context.Response.Flush();
-                                    }
-                                }
-                                catch { /* Skip malformed chunks */ }
-                            }
-                        }
-
-                        // 6. Finalize: Save AI message and handle actions
-                        string finalFullText = fullResponseBuilder.ToString();
-                        _logger.Info($"Final text gathered: {finalFullText.Length} chars. Parsing...");
-                        var parsed = new AiService().ParseAiResponse(finalFullText);
-                        bool isActionable = parsed.ActionData != null;
-
-                        string aiTextContent = parsed.Text;
-                        object finalActionData = null;
-
-                        if (isActionable)
-                        {
-                            string intent = parsed.ActionData.intent?.ToString().ToLower();
-                            if (intent == "create_playlist" || intent == "music_recommendation" || intent == "recommend_songs")
-                            {
-                                var songs = parsed.ActionData.songs?.ToObject<List<string>>();
-                                if (songs != null && songs.Count > 0)
-                                {
-                                    string playlistName = parsed.ActionData.playlist_name ?? "Moodify Listesi";
-                                    bool autoSave = parsed.ActionData.auto_save == true || parsed.ActionData.auto_save?.ToString().ToLower() == "true";
-
-                                    // Create draft anyway
-                                    Guid aiMessageId = chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
-                                    Guid draftId = chatRepository.CreatePendingPlaylist(sessionId, playlistName, songs, aiMessageId);
-
-                                    string spotifyUrl = null;
-
-                                    // BACKEND AUTO-SAVE LOGIC
-                                    if (autoSave && spotifyStatus.IsConnected)
-                                    {
-                                        try {
-                                            _logger.Info("Starting Backend Auto-Save...");
-                                            var spotifyService = new SpotifyService();
-                                            var accessToken = await spotifyService.GetValidAccessTokenAsync(dto.UserId);
-                                            
-                                            List<string> matchedUris = new List<string>();
-                                            foreach (var s in songs) {
-                                                var uri = await spotifyService.SearchTrackAsync(accessToken, s);
-                                                if (!string.IsNullOrEmpty(uri)) matchedUris.Add(uri);
-                                            }
-
-                                            if (matchedUris.Count > 0) {
-                                                var playlistId = await spotifyService.CreateFullPlaylistAsync(accessToken, playlistName, matchedUris);
-                                                spotifyUrl = $"https://open.spotify.com/playlist/{playlistId}";
-                                                
-                                                _logger.Info($"Backend Auto-Save successful: {spotifyUrl}");
-                                            }
-                                        } catch (Exception ex) {
-                                            _logger.Error(ex, "Backend Auto-Save failed");
-                                        }
-                                    }
-
-                                    finalActionData = new { 
-                                        draftId = draftId, 
-                                        playlistName = playlistName,
-                                        songs = songs,
-                                        auto_save = autoSave,
-                                        isExecuted = spotifyUrl != null,
-                                        spotifyUrl = spotifyUrl
-                                    };
-                                }
-                            }
-                        }
-                        else 
-                        {
-                            chatRepository.SaveMessage(sessionId, 2, aiTextContent);
-                        }
-
-                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, text = aiTextContent, hasAction = finalActionData != null, actionData = finalActionData })}\n\n");
-                        context.Response.Flush();
-                    }
-                }
+                // Final response
+                context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, text = result.FinalText, hasAction = result.FinalActionData != null, actionData = result.FinalActionData })}\n\n");
+                context.Response.Flush();
             }
             catch (Exception ex)
             {

@@ -377,12 +377,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Show empty incoming message for streaming
         const typingDiv = showTypingAnimation();
-        let aiMsgDiv = null;
-        let aiContentP = null;
-        let fullAiText = "";
 
         try {
-            const isNewChat = !currentChatId || currentChatId === "new-chat";
+            let isNewChat = !currentChatId || currentChatId === "new-chat";
             const sessionId = isNewChat ? "00000000-0000-0000-0000-000000000000" : currentChatId;
 
             const response = await fetch('/api/chat/send', {
@@ -399,65 +396,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             // Handle Stream
             const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            
-            typingDiv.remove();
-            
-            // Create actual message element
-            aiMsgDiv = renderMessage("assistant", "");
-            chatContainer.appendChild(aiMsgDiv);
-            aiContentP = aiMsgDiv.querySelector("p");
-
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-
-                const chunk = decoder.decode(value);
-                const lines = chunk.split("\n");
-
-                for (const line of lines) {
-                    if (line.startsWith("data: ")) {
-                        const dataStr = line.substring(6);
-                        try {
-                            const data = JSON.parse(dataStr);
-                            
-                            if (data.error) {
-                                typingDiv.remove();
-                                const errorDiv = renderMessage("assistant", "Hata: " + data.error);
-                                chatContainer.appendChild(errorDiv);
-                                return; // Stop processing
-                            }
-
-                            if (data.text) {
-                                fullAiText += data.text;
-                                
-                                // Clean JSON from display
-                                let displayText = fullAiText.replace(/```json[\s\S]*?```/g, "").trim();
-                                aiContentP.innerHTML = displayText.replaceAll('\n', '<br>');
-                                
-                                chatContainer.scrollTo(0, chatContainer.scrollHeight);
-                            }
-
-                            if (data.sessionId && isNewChat) {
-                                currentChatId = data.sessionId;
-                                isNewChat = false; // Prevents multiple re-loads
-                                globalThis.history.pushState({}, "", `/chat/${data.sessionId}`);
-                                loadSessions(); // Refresh sidebar with new title
-                            }
-
-                            if (data.done) {
-                                if (data.text) {
-                                    aiContentP.innerHTML = data.text.replaceAll('\n', '<br>');
-                                }
-                                if (data.hasAction && data.actionData) {
-                                    renderActionCard(data.actionData, aiMsgDiv);
-                                    chatContainer.scrollTo(0, chatContainer.scrollHeight);
-                                }
-                            }
-                        } catch (e) { /* Ignore partial JSON */ }
-                    }
-                }
-            }
+            await processStream(reader, typingDiv, isNewChat);
         } catch (error) {
             if (typingDiv) typingDiv.remove();
             console.error("Chat Error:", error);
@@ -598,6 +537,61 @@ document.addEventListener('DOMContentLoaded', () => {
                 globalThis.location.href = "/login";
             });
         });
+    }
+
+    async function processStream(reader, typingDiv, isNewChat) {
+        const decoder = new TextDecoder();
+        typingDiv.remove();
+
+        const aiMsgDiv = renderMessage("assistant", "");
+        chatContainer.appendChild(aiMsgDiv);
+        const aiContentP = aiMsgDiv.querySelector("p");
+        let fullAiText = "";
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            const chunk = decoder.decode(value);
+            const lines = chunk.split("\n");
+
+            for (const line of lines) {
+                if (line.startsWith("data: ")) {
+                    const dataStr = line.substring(6);
+                    try {
+                        const data = JSON.parse(dataStr);
+                        if (data.error) {
+                            aiContentP.innerText = "Hata: " + data.error;
+                            return;
+                        }
+
+                        if (data.text) {
+                            fullAiText += data.text;
+                            let displayText = fullAiText.replace(/```json[\s\S]*?```/g, "").trim();
+                            aiContentP.innerHTML = displayText.replaceAll('\n', '<br>');
+                            chatContainer.scrollTo(0, chatContainer.scrollHeight);
+                        }
+
+                        if (data.sessionId && isNewChat) {
+                            currentChatId = data.sessionId;
+                            isNewChat = false; 
+                            globalThis.history.pushState({}, "", `/chat/${data.sessionId}`);
+                            loadSessions(); 
+                        }
+
+                        if (data.done) {
+                            if (data.text) aiContentP.innerHTML = data.text.replaceAll('\n', '<br>');
+                            if (data.hasAction && data.actionData) {
+                                renderActionCard(data.actionData, aiMsgDiv);
+                                chatContainer.scrollTo(0, chatContainer.scrollHeight);
+                            }
+                        }
+                    } catch (e) {
+                        console.debug("Partial JSON chunk skipped", e);
+                    }
+                }
+            }
+        }
     }
 
     loadChatByUrl();

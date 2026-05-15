@@ -303,8 +303,8 @@ body {
     border-radius: 10px;
 }
 
-.song-preview-item .status.found { color: #1DB954; background: rgba(29, 185, 84, 0.1); }
-.song-preview-item .status.not-found { color: #ff4d4d; background: rgba(255, 77, 77, 0.1); }
+.song-preview-item .status.found { color: #121212; background: #2ecc71; font-weight: 700; }
+.song-preview-item .status.not-found { color: #ffffff; background: #b91c1c; font-weight: 700; }
 
 .spinner {
     width: 18px;

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using System.IO;
+using System.Text;
 using moodify_ai_app.Repositories;
 
 namespace moodify_ai_app.Services
@@ -26,63 +28,156 @@ namespace moodify_ai_app.Services
             _aiService = new AiService();
         }
 
-        public async Task<ChatResponseDto> ProcessUserMessageAsync(Guid userId, Guid sessionId, string userContent)
+        public Guid EnsureSession(Guid userId, Guid sessionId, string firstMessage)
         {
-            // 1. Eğer sessionId boşsa (new chat), yeni bir session oluştur
             if (sessionId == Guid.Empty)
             {
-                string title = userContent.Length > 30 ? userContent.Substring(0, 30) + "..." : userContent;
-                sessionId = _chatRepository.CreateSession(userId, title);
+                string title = firstMessage.Length > 30 ? firstMessage.Substring(0, 30) + "..." : firstMessage;
+                return _chatRepository.CreateSession(userId, title);
+            }
+            return sessionId;
+        }
+
+        public void SaveUserMessage(Guid sessionId, string content)
+        {
+            _chatRepository.SaveMessage(sessionId, 1, content);
+        }
+
+        public async Task<(string FinalText, object ActionData)> HandlePostStreamProcessingAsync(Guid userId, Guid sessionId, string finalFullText)
+        {
+            var parsed = _aiService.ParseAiResponse(finalFullText);
+            bool isActionable = parsed.ActionData != null;
+            string aiTextContent = parsed.Text;
+            object finalActionData = null;
+
+            if (isActionable)
+            {
+                string intent = parsed.ActionData.intent?.ToString().ToLower();
+                if (intent == "create_playlist" || intent == "music_recommendation" || intent == "recommend_songs")
+                {
+                    var songs = parsed.ActionData.songs?.ToObject<List<string>>();
+                    if (songs != null && songs.Count > 0)
+                    {
+                        string playlistName = parsed.ActionData.playlist_name ?? "Moodify Listesi";
+                        bool autoSave = parsed.ActionData.auto_save == true || parsed.ActionData.auto_save?.ToString().ToLower() == "true";
+
+                        // 1. Save message and draft
+                        Guid aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
+                        Guid draftId = _chatRepository.CreatePendingPlaylist(sessionId, playlistName, songs, aiMessageId);
+
+                        string spotifyUrl = null;
+
+                        // 2. Perform Backend Auto-Save if needed
+                        var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
+                        if (autoSave && spotifyStatus.IsConnected)
+                        {
+                            spotifyUrl = await TryPerformAutoSaveAsync(userId, playlistName, songs);
+                        }
+
+                        finalActionData = new
+                        {
+                            draftId = draftId,
+                            playlistName = playlistName,
+                            songs = songs,
+                            auto_save = autoSave,
+                            isExecuted = spotifyUrl != null,
+                            spotifyUrl = spotifyUrl
+                        };
+                    }
+                }
+            }
+            else
+            {
+                _chatRepository.SaveMessage(sessionId, 2, aiTextContent);
             }
 
-            // 2. Kullanıcı mesajını kaydet
-            _chatRepository.SaveMessage(sessionId, 1, userContent);
+            return (aiTextContent, finalActionData);
+        }
 
-            // 2. Geçmişi çek (Context Assembly)
-            var historyRecords = _chatRepository.GetSessionMessages(sessionId, 10);
+        public async Task<(string FinalText, object FinalActionData)> ProcessStreamingChatAsync(
+            Guid userId, 
+            Guid sessionId, 
+            string userContent, 
+            Func<string, Task> onChunkReceived)
+        {
+            // 1. Ensure Session
+            sessionId = EnsureSession(userId, sessionId, userContent);
+
+            // 2. Save User Message
+            SaveUserMessage(sessionId, userContent);
+
+            // 3. Prepare AI Request
+            var chatRepository = new ChatRepository();
+            var historyRecords = chatRepository.GetSessionMessages(sessionId, 10);
             var historyForAi = historyRecords.Select(r => (
                 Role: r.Role == 1 ? "user" : (r.Role == 2 ? "assistant" : "system"),
                 Content: r.Content
             )).ToList();
 
-            // 3. Spotify durumunu kontrol et
             var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
-            
-            // 4. AI'dan cevap al
-            string rawAiResponse = await _aiService.GetAiResponseAsync(historyForAi, spotifyStatus.IsConnected, spotifyStatus.SpotifyUsername);
 
-            // 4. Cevabı ayrıştır (Text vs JSON Action)
-            var parsed = _aiService.ParseAiResponse(rawAiResponse);
-            
-            bool isActionable = parsed.ActionData != null;
-            
-            // 5. AI mesajını kaydet
-            Guid aiMessageId = _chatRepository.SaveMessage(sessionId, 2, parsed.Text, isActionable, (object)parsed.ActionData);
-
-            // 6. Eğer playlist önerisi varsa taslak olarak kaydet
-            object finalActionData = null;
-            if (isActionable && parsed.ActionData.intent == "create_playlist")
+            // 4. Start AI Stream
+            using (var aiResponse = await _aiService.GetAiStreamResponseAsync(historyForAi, spotifyStatus.IsConnected, spotifyStatus.SpotifyUsername))
             {
-                var songs = parsed.ActionData.songs.ToObject<List<string>>();
-                string playlistName = parsed.ActionData.playlist_name;
-
-                Guid draftId = _chatRepository.CreatePendingPlaylist(sessionId, playlistName, songs, aiMessageId);
-                
-                finalActionData = new
+                if (!aiResponse.IsSuccessStatusCode)
                 {
-                    draftId = draftId,
-                    playlistName = playlistName
-                };
-            }
+                    throw new Exception("AI Provider Error: " + aiResponse.StatusCode);
+                }
 
-            return new ChatResponseDto
+                using (var stream = await aiResponse.Content.ReadAsStreamAsync())
+                using (var reader = new StreamReader(stream))
+                {
+                    var fullResponseBuilder = new StringBuilder();
+
+                    while (!reader.EndOfStream)
+                    {
+                        var line = await reader.ReadLineAsync();
+                        if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data: ")) continue;
+
+                        var dataPart = line.Substring(6);
+                        if (dataPart == "[DONE]") break;
+
+                        string content = _aiService.ParseStreamChunk(dataPart);
+                        if (!string.IsNullOrEmpty(content))
+                        {
+                            fullResponseBuilder.Append(content);
+                            await onChunkReceived(content);
+                        }
+                    }
+
+                    // 5. Post-Stream Processing
+                    string finalFullText = fullResponseBuilder.ToString();
+                    return await HandlePostStreamProcessingAsync(userId, sessionId, finalFullText);
+                }
+            }
+        }
+
+        private async Task<string> TryPerformAutoSaveAsync(Guid userId, string playlistName, List<string> songs)
+        {
+            try
             {
-                SessionId = sessionId,
-                Text = parsed.Text,
-                HasAction = isActionable,
-                ActionData = finalActionData,
-                MessageId = aiMessageId
-            };
+                var spotifyService = new SpotifyService();
+                var accessToken = await spotifyService.GetValidAccessTokenAsync(userId);
+                if (string.IsNullOrEmpty(accessToken)) return null;
+
+                List<string> matchedUris = new List<string>();
+                foreach (var s in songs)
+                {
+                    var uri = await spotifyService.SearchTrackAsync(accessToken, s);
+                    if (!string.IsNullOrEmpty(uri)) matchedUris.Add(uri);
+                }
+
+                if (matchedUris.Count > 0)
+                {
+                    var playlistId = await spotifyService.CreateFullPlaylistAsync(accessToken, playlistName, matchedUris);
+                    return $"https://open.spotify.com/playlist/{playlistId}";
+                }
+            }
+            catch (Exception ex)
+            {
+                NLog.LogManager.GetCurrentClassLogger().Error(ex, "Service-level auto-save failed");
+            }
+            return null;
         }
     }
 }

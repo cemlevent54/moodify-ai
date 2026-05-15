@@ -7,29 +7,7 @@ using System.Web;
 
 namespace moodify_ai_app.Controllers
 {
-    public class LoginRequestDto
-    {
-        public string Username { get; set; }
-        public string Password { get; set; }
-    }
-
-    public class RegisterRequestDto
-    {
-        public string Username { get; set; }
-        public string Email { get; set; }
-        public string Password { get; set; }
-        public string FullName { get; set; }
-    }
-
-    public class RefreshRequestDto
-    {
-        public string RefreshToken { get; set; }
-    }
-
-    public class LogoutRequestDto
-    {
-        public Guid UserId { get; set; }
-    }
+    // DTOs moved to AuthService.cs
 
     public class AuthController : IHttpHandler
     {
@@ -89,20 +67,14 @@ namespace moodify_ai_app.Controllers
         private void HandleLogin(HttpContext context, string requestBody)
         {
             var dto = JsonConvert.DeserializeObject<LoginRequestDto>(requestBody);
-            if (dto == null || string.IsNullOrEmpty(dto.Username) || string.IsNullOrEmpty(dto.Password))
-            {
-                WriteResponse(context, ApiResponse<object>.CreateError("Kullanıcı adı/e-posta ve şifre gereklidir."));
-                return;
-            }
-            var result = _authService.Login(dto.Username, dto.Password);
+            var result = _authService.Login(dto?.Username, dto?.Password);
 
             if (result.Success && result.Data != null)
             {
-                // Set a secure cookie for server-side pages like Settings.aspx and Callback
                 var authCookie = new HttpCookie("MoodifyAuth", result.Data.AccessToken)
                 {
-                    HttpOnly = true, // JavaScript cannot access it
-                    Secure = context.Request.IsSecureConnection, // Only over HTTPS
+                    HttpOnly = true,
+                    Secure = context.Request.IsSecureConnection,
                     Expires = DateTime.UtcNow.AddMinutes(15),
                     Path = "/"
                 };
@@ -115,36 +87,21 @@ namespace moodify_ai_app.Controllers
         private void HandleRegister(HttpContext context, string requestBody)
         {
             var dto = JsonConvert.DeserializeObject<RegisterRequestDto>(requestBody);
-            if (dto == null)
-            {
-                WriteResponse(context, ApiResponse<object>.CreateError("Geçersiz istek formatı."));
-                return;
-            }
-            var result = _authService.Register(dto.Username, dto.Email, dto.Password, dto.FullName);
+            var result = _authService.Register(dto?.Username, dto?.Email, dto?.Password, dto?.FullName);
             WriteResponse(context, result);
         }
 
         private void HandleRefresh(HttpContext context, string requestBody)
         {
             var dto = JsonConvert.DeserializeObject<RefreshRequestDto>(requestBody);
-            if (dto == null || string.IsNullOrEmpty(dto.RefreshToken))
-            {
-                WriteResponse(context, ApiResponse<object>.CreateError("Refresh token gereklidir."));
-                return;
-            }
-            var result = _authService.RefreshToken(dto.RefreshToken);
+            var result = _authService.RefreshToken(dto?.RefreshToken);
             WriteResponse(context, result);
         }
 
         private void HandleLogout(HttpContext context, string requestBody)
         {
             var dto = JsonConvert.DeserializeObject<LogoutRequestDto>(requestBody);
-            if (dto == null || dto.UserId == Guid.Empty)
-            {
-                WriteResponse(context, ApiResponse<object>.CreateError("Geçerli bir kullanıcı ID gereklidir."));
-                return;
-            }
-            var result = _authService.Logout(dto.UserId);
+            var result = _authService.Logout(dto?.UserId ?? Guid.Empty);
             WriteResponse(context, result);
         }
 

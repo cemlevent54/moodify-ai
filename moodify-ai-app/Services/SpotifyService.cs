@@ -1,6 +1,8 @@
 using System;
 using System.Web;
 using System.Net.Http;
+using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,12 +19,10 @@ namespace moodify_ai_app.Services
         public string GetSpotifyAuthUrl(string state)
         {
             var clientId = EnvReader.SpotifyClientId;
-            var redirectUriValue = EnvReader.SpotifyRedirectUri ?? "";
-            
-            // Güvenlik: Eğer yanlışlıkla http kaldıysa veya boşsa düzeltmeyi deneyelim
-            if (string.IsNullOrEmpty(redirectUriValue)) {
-                // Spotify artık 'localhost' kelimesini insecure sayıyor, 127.0.0.1 kullanmalıyız.
-                redirectUriValue = "https://127.0.0.1:44363/callback";
+            var redirectUriValue = EnvReader.SpotifyRedirectUri;
+            if (string.IsNullOrEmpty(redirectUriValue))
+            {
+                throw new InvalidOperationException("SPOTIFY_REDIRECT_URI is missing in .env file. The application cannot proceed without a valid redirect URI.");
             }
 
             var redirectUri = HttpUtility.UrlEncode(redirectUriValue.Trim());
@@ -36,10 +36,9 @@ namespace moodify_ai_app.Services
             var clientId = EnvReader.SpotifyClientId;
             var clientSecret = EnvReader.SpotifyClientSecret;
             var redirectUri = EnvReader.SpotifyRedirectUri;
-
             if (string.IsNullOrEmpty(redirectUri))
             {
-                redirectUri = "https://127.0.0.1:44363/callback";
+                throw new InvalidOperationException("SPOTIFY_REDIRECT_URI is missing in .env file.");
             }
 
             using (var client = new HttpClient())
@@ -203,6 +202,27 @@ namespace moodify_ai_app.Services
             }
         }
 
+        public async Task<List<object>> MatchSongsAsync(Guid userId, List<string> songs)
+        {
+            var accessToken = await GetValidAccessTokenAsync(userId);
+            if (string.IsNullOrEmpty(accessToken)) throw new Exception("Spotify connection required.");
+
+            var results = new List<object>();
+            foreach (var song in songs)
+            {
+                var uri = await SearchTrackAsync(accessToken, song);
+                results.Add(new { originalName = song, uri = uri, found = uri != null });
+            }
+            return results;
+        }
+
+        public async Task<string> CreatePlaylistForUserAsync(Guid userId, string playlistName, List<string> uris)
+        {
+            var accessToken = await GetValidAccessTokenAsync(userId);
+            if (string.IsNullOrEmpty(accessToken)) throw new Exception("Spotify connection required.");
+
+            return await CreateFullPlaylistAsync(accessToken, playlistName, uris);
+        }
     }
 
     public class SpotifyProfile

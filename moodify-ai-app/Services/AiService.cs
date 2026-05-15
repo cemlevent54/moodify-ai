@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
+using System.IO;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using NLog;
@@ -216,6 +217,44 @@ KONTROL KURALI:
             }
 
             return messages;
+        }
+
+        public string ParseStreamChunk(string dataPart)
+        {
+            if (string.IsNullOrEmpty(dataPart) || dataPart == "[DONE]") return null;
+
+            try
+            {
+                var json = JsonConvert.DeserializeObject<dynamic>(dataPart);
+                string provider = AiConfig.GetActiveProvider();
+
+                if (provider == "GEMINI")
+                {
+                    var candidates = json.candidates;
+                    if (candidates != null)
+                    {
+                        var text = new StringBuilder();
+                        foreach (var cand in candidates)
+                        {
+                            if (cand.content?.parts != null)
+                            {
+                                foreach (var part in cand.content.parts)
+                                {
+                                    text.Append((string)part.text ?? "");
+                                }
+                            }
+                        }
+                        return text.ToString();
+                    }
+                }
+                else // OpenRouter / OpenAI
+                {
+                    return json.choices?[0]?.delta?.content ?? "";
+                }
+            }
+            catch { /* Ignore malformed chunks */ }
+
+            return null;
         }
 
         public (string Text, dynamic ActionData) ParseAiResponse(string fullResponse)
