@@ -219,6 +219,7 @@ namespace moodify_ai_app.Controllers
                             if (line.StartsWith("data: "))
                             {
                                 var dataPart = line.Substring(6);
+                                _logger.Debug($"AI Stream Raw Data: {dataPart}");
                                 if (dataPart == "[DONE]") break;
 
                                 try
@@ -266,11 +267,9 @@ namespace moodify_ai_app.Controllers
                         var parsed = new AiService().ParseAiResponse(finalFullText);
                         bool isActionable = parsed.ActionData != null;
 
-                        _logger.Info($"Saving AI message for session {sessionId}. Actionable: {isActionable}");
-                        Guid aiMessageId = chatRepository.SaveMessage(sessionId, 2, parsed.Text, isActionable, (object)parsed.ActionData);
-                        _logger.Info($"AI message saved with ID: {aiMessageId}");
-
+                        string aiTextContent = parsed.Text;
                         object finalActionData = null;
+
                         if (isActionable)
                         {
                             string intent = parsed.ActionData.intent?.ToString().ToLower();
@@ -280,17 +279,56 @@ namespace moodify_ai_app.Controllers
                                 if (songs != null && songs.Count > 0)
                                 {
                                     string playlistName = parsed.ActionData.playlist_name ?? "Moodify Listesi";
+                                    bool autoSave = parsed.ActionData.auto_save == true || parsed.ActionData.auto_save?.ToString().ToLower() == "true";
+
+                                    // Create draft anyway
+                                    Guid aiMessageId = chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
                                     Guid draftId = chatRepository.CreatePendingPlaylist(sessionId, playlistName, songs, aiMessageId);
+
+                                    string spotifyUrl = null;
+
+                                    // BACKEND AUTO-SAVE LOGIC
+                                    if (autoSave && spotifyStatus.IsConnected)
+                                    {
+                                        try {
+                                            _logger.Info("Starting Backend Auto-Save...");
+                                            var spotifyService = new SpotifyService();
+                                            var accessToken = await spotifyService.GetValidAccessTokenAsync(dto.UserId);
+                                            
+                                            List<string> matchedUris = new List<string>();
+                                            foreach (var s in songs) {
+                                                var uri = await spotifyService.SearchTrackAsync(accessToken, s);
+                                                if (!string.IsNullOrEmpty(uri)) matchedUris.Add(uri);
+                                            }
+
+                                            if (matchedUris.Count > 0) {
+                                                var playlistId = await spotifyService.CreateFullPlaylistAsync(accessToken, playlistName, matchedUris);
+                                                spotifyUrl = $"https://open.spotify.com/playlist/{playlistId}";
+                                                
+                                                _logger.Info($"Backend Auto-Save successful: {spotifyUrl}");
+                                            }
+                                        } catch (Exception ex) {
+                                            _logger.Error(ex, "Backend Auto-Save failed");
+                                        }
+                                    }
+
                                     finalActionData = new { 
                                         draftId = draftId, 
                                         playlistName = playlistName,
-                                        songs = songs
+                                        songs = songs,
+                                        auto_save = autoSave,
+                                        isExecuted = spotifyUrl != null,
+                                        spotifyUrl = spotifyUrl
                                     };
                                 }
                             }
                         }
+                        else 
+                        {
+                            chatRepository.SaveMessage(sessionId, 2, aiTextContent);
+                        }
 
-                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, text = parsed.Text, hasAction = finalActionData != null, actionData = finalActionData })}\n\n");
+                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, text = aiTextContent, hasAction = finalActionData != null, actionData = finalActionData })}\n\n");
                         context.Response.Flush();
                     }
                 }

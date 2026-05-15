@@ -166,24 +166,47 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const actionCard = document.createElement("div");
         actionCard.className = "ai-action-card fade-in";
-        actionCard.innerHTML = `
-            <div class="playlist-info">
-                <i class="fab fa-spotify" style="color: #1DB954; font-size: 1.2rem;"></i>
-                <div style="display: flex; flex-direction: column;">
-                    <span style="font-size: 0.75rem; color: #b3b3b3;">Harika bir önerim var!</span>
-                    <span class="playlist-name">${pName}</span>
+        // Eğer backend zaten kaydettiyse direkt player'ı göster
+        if (actionData.isExecuted && actionData.spotifyUrl) {
+            const playlistId = actionData.spotifyUrl.split('/').pop();
+            actionCard.innerHTML = `
+                <div class="action-card-container fade-in" style="text-align: center; width: 100%;">
+                    <i class="fas fa-check-circle" style="color: #1DB954; font-size: 1.5rem; margin-bottom: 10px;"></i>
+                    <p style="font-size: 0.8rem; margin-bottom: 10px; color: #b3b3b3;">Spotify'a Otomatik Kaydedildi!</p>
+                    <iframe style="border-radius:12px" 
+                        src="https://open.spotify.com/embed/playlist/${playlistId}?utm_source=generator&theme=0" 
+                        width="100%" height="152" frameBorder="0" allowfullscreen="" 
+                        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" 
+                        loading="lazy">
+                    </iframe>
+                    <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
+                        <a href="${actionData.spotifyUrl}" target="_blank" class="btn-action primary" style="width: 100%; text-decoration: none; text-align: center;">
+                            <i class="fab fa-spotify"></i> Playlisti Görüntüle
+                        </a>
+                        <button class="btn-action secondary continue-chat-btn" style="width: 100%;">Sohbete Devam Et</button>
+                    </div>
                 </div>
-            </div>
-            <div class="action-buttons-row">
-                <button class="btn-action primary spotify-prep-btn">
-                    <span class="material-symbols-rounded">library_add</span>
-                    Spotify'a Kaydet
-                </button>
-                <button class="btn-action secondary continue-chat-btn">
-                    Devam Et
-                </button>
-            </div>
-        `;
+            `;
+        } else {
+            actionCard.innerHTML = `
+                <div class="playlist-info">
+                    <i class="fab fa-spotify" style="color: #1DB954; font-size: 1.2rem;"></i>
+                    <div style="display: flex; flex-direction: column;">
+                        <span style="font-size: 0.75rem; color: #b3b3b3;">Harika bir önerim var!</span>
+                        <span class="playlist-name">${pName}</span>
+                    </div>
+                </div>
+                <div class="action-buttons-row">
+                    <button class="btn-action primary spotify-prep-btn">
+                        <span class="material-symbols-rounded">library_add</span>
+                        Spotify'a Kaydet
+                    </button>
+                    <button class="btn-action secondary continue-chat-btn">
+                        Devam Et
+                    </button>
+                </div>
+            `;
+        }
         
         const contentDiv = parentDiv.querySelector(".chat-content");
         if (contentDiv) contentDiv.appendChild(actionCard);
@@ -303,8 +326,25 @@ document.addEventListener('DOMContentLoaded', () => {
                         finalSaveBtn.innerHTML = '<i class="fab fa-spotify"></i> Tekrar Dene';
                     }
                 };
+
+                // Otomatik kayıt kontrolü
+                console.log("Checking auto_save. Value:", actionData.auto_save);
+                if (actionData.auto_save === true || actionData.auto_save === "true") {
+                    console.log("Auto-save triggered!");
+                    
+                    // UI'da bilgi verelim
+                    const infoDiv = document.createElement("div");
+                    infoDiv.style.cssText = "color: #1DB954; font-size: 0.8rem; text-align: center; margin-bottom: 8px; font-weight: bold;";
+                    infoDiv.innerHTML = '<i class="fas fa-magic"></i> Komutun üzerine otomatik kaydediliyor...';
+                    songListContainer.prepend(infoDiv);
+
+                    setTimeout(() => {
+                        finalSaveBtn.click();
+                    }, 1500); 
+                }
             }
         } catch (error) {
+            _logger.error("Error in preparePlaylistCard matching", error);
             songListContainer.innerHTML = `<p style="color: #ff4d4d; font-size: 0.8rem; text-align: center;">Eşleştirme sırasında hata oluştu.</p>`;
         }
     }

@@ -200,9 +200,13 @@ JSON FORMATI:
 {{
   ""intent"": ""create_playlist"",
   ""playlist_name"": ""Liste Adı"",
-  ""songs"": [""Sanatçı - Şarkı 1"", ""Sanatçı - Şarkı 2""]
+  ""songs"": [""Sanatçı - Şarkı 1"", ""Sanatçı - Şarkı 2""],
+  ""auto_save"": false
 }}
-```"
+```
+KONTROL KURALI:
+* Kullanıcı 'kaydet', 'oluştur', 'spotify'a at', 'listeye ekle' gibi aksiyon belirten bir kelime kullanırsa `auto_save` değerini MUTLAKA `true` yap.
+* Sadece 'öneri yap', 'şarkı söyle' gibi durumlarda `false` kalsın."
             });
 
             // 2. Add History

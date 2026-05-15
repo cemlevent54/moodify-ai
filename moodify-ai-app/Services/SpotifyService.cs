@@ -94,6 +94,18 @@ namespace moodify_ai_app.Services
             }
         }
 
+        public async Task<string> GetValidAccessTokenAsync(Guid userId)
+        {
+            var userRepo = new moodify_ai_app.Repositories.UserRepository();
+            var status = userRepo.GetSpotifyStatus(userId);
+            if (!status.IsConnected || string.IsNullOrEmpty(status.RefreshToken)) return null;
+
+            // In a production app, you would check the token's expiry in DB/Session first.
+            // Here we refresh to ensure it's valid for this request.
+            var tokens = await RefreshAccessTokenAsync(status.RefreshToken);
+            return tokens.AccessToken;
+        }
+
         public async Task<SpotifyProfile> GetUserProfileAsync(string accessToken)
         {
             using (var client = new HttpClient())
