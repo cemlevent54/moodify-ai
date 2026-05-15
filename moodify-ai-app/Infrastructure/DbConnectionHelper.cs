@@ -1,79 +1,124 @@
 using System;
-using Npgsql; // Npgsql kütüphanesi gerektirir
+using System.Configuration;
+using Npgsql;
+using NLog;
+using System.Data;
 
 namespace moodify_ai_app.Infrastructure
 {
-    /// <summary>
-    /// Veritabanı bağlantı işlemlerini yöneten yardımcı sınıf.
-    /// Supabase (PostgreSQL) bağlantısı sağlar.
-    /// </summary>
     public static class DbConnectionHelper
     {
-        /// <summary>
-        /// .env dosyasından okunan DATABASE_URL'i döner.
-        /// </summary>
-        public static string GetConnectionString()
+        private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
+
+        private static string GetConnectionString()
         {
-            string connString = Environment.GetEnvironmentVariable("DATABASE_URL");
-
-            if (string.IsNullOrEmpty(connString))
+            // 1. Öncelik .env dosyasındaki DATABASE_URL değişkeninde
+            string envConn = Environment.GetEnvironmentVariable("DATABASE_URL");
+            if (!string.IsNullOrEmpty(envConn))
             {
-                throw new InvalidOperationException("DATABASE_URL .env dosyasından okunamadı. Lütfen .env dosyanızı kontrol edin.");
+                _logger.Trace("Bağlantı dizesi .env dosyasından (DATABASE_URL) alındı.");
+                return ParseDatabaseUrl(envConn.Trim());
             }
 
-            // Supabase (veya herhangi bir URI) formatındaysa (postgresql://user:pass@host:port/db) 
-            // Npgsql 4.x'in anlayacağı standart ADO.NET formatına dönüştürelim
-            if (connString.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) || 
-                connString.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+            // 2. Eğer .env'de yoksa Web.config'e bak
+            string configConn = ConfigurationManager.ConnectionStrings["MoodifyDb"]?.ConnectionString;
+            if (!string.IsNullOrEmpty(configConn))
             {
-                var uri = new Uri(connString);
-                var userInfo = uri.UserInfo.Split(':');
-                var username = userInfo[0];
-                var password = userInfo.Length > 1 ? userInfo[1] : "";
-                var host = uri.Host;
-                var port = uri.Port > 0 ? uri.Port : 5432;
-                var database = uri.AbsolutePath.TrimStart('/');
-
-                connString = $"Host={host};Port={port};Database={database};Username={username};Password={password};Pooling=true;SSL Mode=Require;Trust Server Certificate=true;";
+                _logger.Trace("Bağlantı dizesi Web.config dosyasından alındı.");
+                return configConn.Trim();
             }
 
-            return connString;
+            _logger.Error("BAĞLANTI HATASI: Hiçbir veritabanı bağlantı dizesi bulunamadı!");
+            return null;
         }
 
         /// <summary>
-        /// Yeni bir NpgsqlConnection (PostgreSQL bağlantısı) nesnesi döner.
+        /// postgres://user:pass@host:port/db formatındaki URL'i Npgsql formatına çevirir.
         /// </summary>
-        public static NpgsqlConnection GetConnection()
+        private static string ParseDatabaseUrl(string url)
         {
-            return new NpgsqlConnection(GetConnectionString());
-        }
+            if (!url.StartsWith("postgres://") && !url.StartsWith("postgresql://"))
+                return url; // Zaten standart formatta olabilir.
 
-        /// <summary>
-        /// Proje başlatıldığında veritabanı bağlantısının çalışıp çalışmadığını test eder ve NLog'a kaydeder.
-        /// </summary>
-        public static void TestConnection()
-        {
-            var logger = NLog.LogManager.GetCurrentClassLogger();
             try
             {
-                logger.Info("Veritabanı bağlantı testi başlatılıyor...");
-                using (var connection = GetConnection())
+                var uri = new Uri(url);
+                var userInfo = uri.UserInfo.Split(':');
+                
+                var builder = new NpgsqlConnectionStringBuilder
                 {
-                    connection.Open();
-                    
-                    // Kaç tablo olduğunu bul
-                    string countQuery = "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';";
-                    using (var cmd = new NpgsqlCommand(countQuery, connection))
-                    {
-                        var tableCount = Convert.ToInt32(cmd.ExecuteScalar());
-                        logger.Info($"Veritabanına başarıyla bağlanıldı! Sunucu Sürümü: {connection.PostgreSqlVersion} | Mevcut Tablo Sayısı: {tableCount}");
-                    }
-                }
+                    Host = uri.Host,
+                    Port = uri.Port > 0 ? uri.Port : 5432,
+                    Database = uri.AbsolutePath.Trim('/'),
+                    Username = userInfo[0],
+                    Password = userInfo.Length > 1 ? userInfo[1] : "",
+                    SslMode = SslMode.Require, // Supabase/Heroku genellikle SSL ister
+                    TrustServerCertificate = true // Self-signed sertifikalar için
+                };
+
+                return builder.ToString();
             }
             catch (Exception ex)
             {
-                logger.Fatal(ex, "Veritabanı bağlantı testi BAŞARISIZ oldu! Lütfen .env dosyanızı veya Supabase ayarlarınızı kontrol edin.");
+                _logger.Error(ex, "DATABASE_URL parse edilirken hata oluştu. Standart format denenecek.");
+                return url;
             }
+        }
+
+        public static NpgsqlConnection GetConnection()
+        {
+            string connString = GetConnectionString();
+            if (string.IsNullOrEmpty(connString))
+            {
+                throw new InvalidOperationException("Bağlantı dizesi bulunamadı.");
+            }
+            return new NpgsqlConnection(connString);
+        }
+
+        public static NpgsqlConnection OpenConnection()
+        {
+            NpgsqlConnection conn = null;
+            try
+            {
+                conn = GetConnection();
+                if (conn.State != ConnectionState.Open)
+                {
+                    conn.Open();
+                }
+                return conn;
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Bağlantı açılırken hata.");
+                conn?.Dispose();
+                throw;
+            }
+        }
+
+        public static void SafeClose(NpgsqlConnection conn)
+        {
+            if (conn == null) return;
+            try
+            {
+                if (conn.State != ConnectionState.Closed) conn.Close();
+                conn.Dispose();
+            }
+            catch { }
+        }
+
+        public static void TestConnection()
+        {
+            NpgsqlConnection conn = null;
+            try
+            {
+                conn = OpenConnection();
+                _logger.Info("Veritabanı bağlantısı BAŞARILI.");
+            }
+            catch (Exception ex)
+            {
+                _logger.Fatal(ex, "BAĞLANTI KURULAMADI!");
+            }
+            finally { SafeClose(conn); }
         }
     }
 }

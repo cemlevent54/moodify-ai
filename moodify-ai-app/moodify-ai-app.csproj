@@ -247,6 +247,9 @@
     <Content Include="Pages\Auth\Login.aspx" />
     <Content Include="Pages\Auth\Register.aspx" />
     <Content Include="Controllers\AuthController.ashx" />
+    <Content Include="Controllers\ChatController.ashx" />
+    <Content Include="Controllers\SpotifyCallbackHandler.ashx" />
+    <Content Include="Controllers\SpotifyController.ashx" />
     <Content Include="ViewSwitcher.ascx" />
     <Content Include="Web.config" />
     <Content Include="Bundle.config" />
@@ -259,10 +262,13 @@
     <Content Include="Pages\Chat.aspx" />
     <Content Include="Components\Sidebar.ascx" />
     <Content Include="Components\ChatArea.ascx" />
+    <Content Include="Pages\Settings.aspx" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Infrastructure\AuthHelper.cs" />
     <Compile Include="Infrastructure\DbConnectionHelper.cs" />
     <Compile Include="Infrastructure\EnvReader.cs" />
+    <Compile Include="Infrastructure\AiConfig.cs" />
     <Compile Include="DTOs\ApiResponse\ApiResponse.cs" />
     <Compile Include="Models\User.cs" />
     <Compile Include="DTOs\Login\AuthResult.cs" />
@@ -272,6 +278,26 @@
     <Compile Include="Services\JwtService.cs" />
     <Compile Include="Controllers\AuthController.ashx.cs">
       <DependentUpon>AuthController.ashx</DependentUpon>
+    </Compile>
+    <Compile Include="Controllers\ChatController.ashx.cs">
+      <DependentUpon>ChatController.ashx</DependentUpon>
+    </Compile>
+    <Compile Include="Controllers\SpotifyCallbackHandler.ashx.cs">
+      <DependentUpon>SpotifyCallbackHandler.ashx</DependentUpon>
+    </Compile>
+    <Compile Include="Controllers\SpotifyController.ashx.cs">
+      <DependentUpon>SpotifyController.ashx</DependentUpon>
+    </Compile>
+    <Compile Include="Repositories\ChatRepository.cs" />
+    <Compile Include="Services\AiService.cs" />
+    <Compile Include="Services\ChatService.cs" />
+    <Compile Include="Services\SpotifyService.cs" />
+    <Compile Include="Pages\Settings.aspx.cs">
+      <DependentUpon>Settings.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="Pages\Settings.aspx.designer.cs">
+      <DependentUpon>Settings.aspx</DependentUpon>
     </Compile>
     <Compile Include="Pages\Auth\Login.aspx.cs">
       <DependentUpon>Login.aspx</DependentUpon>
@@ -381,10 +407,10 @@
       <FlavorProperties GUID="{349c5851-65df-11da-9384-00065b846f21}">
         <WebProjectProperties>
           <UseIIS>True</UseIIS>
-          <AutoAssignPort>True</AutoAssignPort>
-          <DevelopmentServerPort>60212</DevelopmentServerPort>
+          <AutoAssignPort>False</AutoAssignPort>
+          <DevelopmentServerPort>44363</DevelopmentServerPort>
           <DevelopmentServerVPath>/</DevelopmentServerVPath>
-          <IISUrl>https://localhost:44363/</IISUrl>
+          <IISUrl>https://127.0.0.1:44363/</IISUrl>
           <NTLMAuthentication>False</NTLMAuthentication>
           <UseCustomServer>False</UseCustomServer>
           <CustomServerUrl>

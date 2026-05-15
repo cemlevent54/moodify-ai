@@ -163,6 +163,167 @@ body {
     font-size: 20px;
 }
 
+/* AI Action Card & Spotify Button */
+.ai-action-card {
+    margin-top: 15px;
+    padding: 15px;
+    background: #282828;
+    border: 1px solid #3e3e3e;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    animation: fadeIn 0.5s ease;
+    width: 100%;
+    clear: both;
+}
+
+.playlist-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.playlist-info span {
+    font-size: 0.85rem;
+    color: var(--icon-color);
+}
+
+.playlist-name {
+    font-weight: bold;
+    color: white;
+    font-size: 1rem;
+}
+
+.spotify-save-btn {
+    background: #1DB954;
+    color: black;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 50px;
+    font-weight: bold;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all 0.2s ease;
+}
+
+.spotify-save-btn:hover {
+    background: #1ed760;
+    transform: scale(1.02);
+}
+
+.spotify-save-btn:disabled {
+    background: #555;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.action-buttons-row {
+    display: flex;
+    gap: 10px;
+    margin-top: 5px;
+}
+
+.btn-action {
+    flex: 1;
+    padding: 10px;
+    border-radius: 50px;
+    font-weight: bold;
+    cursor: pointer;
+    border: none;
+    transition: all 0.2s ease;
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.btn-action.primary {
+    background: #1DB954;
+    color: black;
+}
+
+.btn-action.primary:hover {
+    background: #1ed760;
+    transform: scale(1.02);
+}
+
+.btn-action.secondary {
+    background: transparent;
+    color: white;
+    border: 1px solid #555;
+}
+
+.btn-action.secondary:hover {
+    background: #333;
+}
+
+/* Playlist Prep UI */
+.playlist-prep-container {
+    background: #181818;
+    border-radius: 12px;
+    padding: 20px;
+    margin-top: 15px;
+    border: 1px solid #333;
+}
+
+.prep-header input {
+    width: 100%;
+    background: #282828;
+    border: 1px solid #444;
+    color: white;
+    padding: 12px;
+    border-radius: 6px;
+    font-size: 1.1rem;
+    margin-bottom: 15px;
+    outline: none;
+}
+
+.song-preview-list {
+    max-height: 200px;
+    overflow-y: auto;
+    margin-bottom: 15px;
+}
+
+.song-preview-item {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid #222;
+    font-size: 0.9rem;
+}
+
+.song-preview-item .status {
+    font-size: 0.8rem;
+    padding: 2px 8px;
+    border-radius: 10px;
+}
+
+.song-preview-item .status.found { color: #121212; background: #2ecc71; font-weight: 700; }
+.song-preview-item .status.not-found { color: #ffffff; background: #b91c1c; font-weight: 700; }
+
+.spinner {
+    width: 18px;
+    height: 18px;
+    border: 2px solid rgba(0,0,0,0.3);
+    border-top: 2px solid black;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
 /* Chat Area Styles */
 .chat-area {
     flex: 1;
@@ -210,10 +371,14 @@ body {
 .chat-container .chat.outgoing .chat-content {
     flex-direction: row-reverse;
 }
+.chat-container .chat.outgoing .chat-details {
+    flex-direction: row-reverse;
+}
 .chat-container .chat.outgoing .chat-details p {
     background: var(--bubble-user-bg);
     color: var(--bubble-user-text);
-    border-radius: 18px 18px 0px 18px;
+    border-radius: 18px 18px 18px 18px; /* Adjusted for right-side avatar */
+    border-bottom-right-radius: 0;
     padding: 12px 18px;
 }
 .chat-container .chat.outgoing img {
@@ -241,9 +406,14 @@ body {
 
 .chat .chat-content {
     display: flex;
+    flex-direction: column;
     max-width: 800px;
     width: 100%;
-    align-items: flex-end; /* Align avatar and bubble to bottom */
+    align-items: flex-start;
+}
+
+.chat.outgoing .chat-content {
+    align-items: flex-end;
 }
 
 .chat .chat-details {
@@ -269,22 +439,27 @@ body {
 /* Typing Animation */
 .typing-animation {
     display: inline-flex;
-    padding: 12px 18px;
+    padding: 15px 22px;
     background: var(--bubble-ai-bg);
     border-radius: 18px 18px 18px 0px;
+    align-items: center;
+    gap: 4px;
 }
 .typing-animation .typing-dot {
-    height: 6px;
-    width: 6px;
+    height: 7px;
+    width: 7px;
     border-radius: 50%;
-    margin: 0 3px;
-    background: var(--icon-color);
-    animation: animateDots 1.5s var(--delay) ease-in-out infinite;
+    background: #1DB954; /* Spotify Green for better visibility */
+    opacity: 0.4;
+    animation: animateDots 1.4s infinite ease-in-out;
 }
+.typing-animation .typing-dot:nth-child(1) { animation-delay: 0s; }
+.typing-animation .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+.typing-animation .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
 @keyframes animateDots {
-    0%, 44% { transform: translateY(0px); }
-    28% { transform: translateY(-4px); }
-    44% { opacity: 0.2; }
+    0%, 100% { transform: translateY(0); opacity: 0.4; }
+    50% { transform: translateY(-6px); opacity: 1; scale: 1.1; }
 }
 
 /* Typing Container (Input Area) */

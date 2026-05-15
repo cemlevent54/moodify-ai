@@ -14,6 +14,30 @@ namespace moodify_ai_app.Services
         public string Username { get; set; }
     }
 
+    public class LoginRequestDto
+    {
+        public string Username { get; set; }
+        public string Password { get; set; }
+    }
+
+    public class RegisterRequestDto
+    {
+        public string Username { get; set; }
+        public string Email { get; set; }
+        public string Password { get; set; }
+        public string FullName { get; set; }
+    }
+
+    public class RefreshRequestDto
+    {
+        public string RefreshToken { get; set; }
+    }
+
+    public class LogoutRequestDto
+    {
+        public Guid UserId { get; set; }
+    }
+
     public class ApiResponse<T>
     {
         public bool Success { get; set; }
@@ -45,6 +69,11 @@ namespace moodify_ai_app.Services
 
         public ApiResponse<AuthResultDto> Login(string identifier, string password)
         {
+            if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrWhiteSpace(password))
+            {
+                return ApiResponse<AuthResultDto>.CreateError("Kullanıcı adı ve şifre gereklidir.");
+            }
+
             _logger.Info($"Login attempt for: {identifier}");
 
             var userRecord = _userRepository.GetUserByUsernameOrEmail(identifier);
@@ -164,6 +193,10 @@ namespace moodify_ai_app.Services
         
         public ApiResponse<bool> Logout(Guid userId)
         {
+            if (userId == Guid.Empty)
+            {
+                return ApiResponse<bool>.CreateError("Geçersiz kullanıcı ID.");
+            }
             bool result = _userRepository.UpdateRefreshToken(userId, null, null);
             return ApiResponse<bool>.CreateSuccess(result, "Çıkış yapıldı.");
         }

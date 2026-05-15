@@ -35,6 +35,9 @@ namespace moodify_ai_app
             routes.MapPageRoute("ChatMain", "chat", "~/Pages/Chat.aspx");
             routes.MapPageRoute("ChatNew", "chat/new-chat", "~/Pages/Chat.aspx");
             routes.MapPageRoute("ChatDetail", "chat/{chatid}", "~/Pages/Chat.aspx");
+            
+            // Ayarlar Sayfası
+            routes.MapPageRoute("Settings", "settings", "~/Pages/Settings.aspx");
         }
 
         private static void RegisterApiRoutes(RouteCollection routes)
@@ -47,6 +50,23 @@ namespace moodify_ai_app
             routes.Add(new Route("api/auth/refresh", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
             // POST /api/auth/logout
             routes.Add(new Route("api/auth/logout", new HttpHandlerRoute("~/Controllers/AuthController.ashx")));
+
+            // --- CHAT API ENDPOINTS ---
+            // POST /api/chat/send
+            routes.Add(new Route("api/chat/send", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
+            // GET /api/chat/sessions
+            routes.Add(new Route("api/chat/sessions", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
+            // GET /api/chat/messages
+            routes.Add(new Route("api/chat/messages", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
+            // POST /api/chat/execute-action
+            routes.Add(new Route("api/chat/execute-action", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
+
+            // --- SPOTIFY OAUTH ---
+            routes.Add(new Route("api/spotify/authorize", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            routes.Add(new Route("api/spotify/status", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            routes.Add(new Route("api/spotify/match-songs", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            routes.Add(new Route("api/spotify/save-playlist", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            routes.Add(new Route("callback", new HttpHandlerRoute("~/Controllers/SpotifyCallbackHandler.ashx")));
         }
     }
 
