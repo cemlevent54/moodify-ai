@@ -3,7 +3,6 @@ using System.Web;
 using Newtonsoft.Json;
 using moodify_ai_app.Services;
 using moodify_ai_app.Infrastructure;
-using moodify_ai_app.Repositories;
 using NLog;
 using System.Threading.Tasks;
 using System.Collections.Generic;
@@ -16,7 +15,6 @@ namespace moodify_ai_app.Controllers
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
         private readonly SpotifyService _spotifyService = new SpotifyService();
-        private readonly UserRepository _userRepository = new UserRepository();
 
         public override async Task ProcessRequestAsync(HttpContext context)
         {
@@ -60,21 +58,44 @@ namespace moodify_ai_app.Controllers
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "Error in SpotifyController");
+                string correlationId = Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
                 context.Response.ContentType = "application/json";
-                context.Response.StatusCode = 500;
-                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Bir hata oluştu: " + ex.Message)));
+                if (ex is Npgsql.NpgsqlException || ex is TimeoutException)
+                {
+                    _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Database connection or query failed in SpotifyController.");
+                    context.Response.StatusCode = 503;
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError($"Veritabanı bağlantısı sağlanamadı. Lütfen daha sonra tekrar deneyiniz. (Hata Kodu: {correlationId})")));
+                }
+                else if (ex.Message.Contains("Spotify") || ex is System.Net.Http.HttpRequestException)
+                {
+                    _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] External Spotify API dependency failed in SpotifyController.");
+                    context.Response.StatusCode = 502;
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError($"Spotify API bağlantısı başarısız oldu. Lütfen daha sonra tekrar deneyiniz. (Hata Kodu: {correlationId})")));
+                }
+                else
+                {
+                    _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Unexpected error in SpotifyController.");
+                    context.Response.StatusCode = 500;
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError($"Spotify işlemleri sırasında beklenmeyen bir hata oluştu. (Hata Kodu: {correlationId})")));
+                }
             }
         }
 
         private void HandleAuthorize(HttpContext context, CurrentUser user)
         {
-            if (context.Session != null)
+            string state = Guid.NewGuid().ToString("N");
+            bool isLocal = context.Request.IsLocal || context.Request.Url.Host == "localhost" || context.Request.Url.Host == "127.0.0.1" || context.Request.Url.Host == "::1";
+            // CSRF Koruması: State değerini güvenli bir HttpOnly Cookie'de sakla
+            var stateCookie = new HttpCookie("SpotifyState", state)
             {
-                context.Session["UserId"] = user.UserId;
-            }
+                HttpOnly = true,
+                Secure = !isLocal || context.Request.IsSecureConnection,
+                SameSite = SameSiteMode.Lax,
+                Expires = DateTime.UtcNow.AddMinutes(10), // 10 dakika geçerli
+                Path = "/"
+            };
+            context.Response.Cookies.Add(stateCookie);
 
-            string state = Guid.NewGuid().ToString();
             string authUrl = _spotifyService.GetSpotifyAuthUrl(state);
 
             if (context.Request.QueryString["redirect"] == "true")
@@ -92,23 +113,12 @@ namespace moodify_ai_app.Controllers
         private void HandleStatus(HttpContext context, CurrentUser user)
         {
             context.Response.ContentType = "application/json";
-            var status = _userRepository.GetSpotifyStatus(user.UserId);
+            var status = _spotifyService.GetSpotifyStatus(user.UserId);
             context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new
             {
                 isConnected = status.IsConnected,
                 spotifyUsername = status.SpotifyUsername
             })));
-        }
-
-        private async Task<string> GetValidAccessToken(Guid userId)
-        {
-            var status = _userRepository.GetSpotifyStatus(userId);
-            if (!status.IsConnected) return null;
-
-            // In a real app, we'd store the access token and expiry in DB/Session.
-            // For now, we refresh it every time to be safe, or we could optimize later.
-            var tokens = await _spotifyService.RefreshAccessTokenAsync(status.RefreshToken);
-            return tokens.AccessToken;
         }
 
         private async Task HandleMatchSongs(HttpContext context, CurrentUser user)
@@ -121,8 +131,40 @@ namespace moodify_ai_app.Controllers
                     json = await reader.ReadToEndAsync();
                 }
 
+                // Rate Limiting: Abuse ve API maliyet koruması (Kullanıcı başına dakikada max 10 istek)
+                if (RateLimiter.IsLimitExceeded($"spotify_match_{user.UserId}", 10, 60))
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.StatusCode = 429;
+                    context.Response.Headers.Add("Retry-After", "60");
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çok hızlı şarkı eşleştirme isteği gönderiyorsunuz. Lütfen biraz bekleyip tekrar deneyiniz.")));
+                    return;
+                }
+
                 var request = JsonConvert.DeserializeObject<dynamic>(json);
+                if (request == null || request.songs == null)
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Şarkı listesi alanı zorunludur.")));
+                    return;
+                }
+
                 List<string> songs = request.songs.ToObject<List<string>>();
+
+                // Girdi Sınırları ve Abuse Koruması
+                if (songs == null || songs.Count == 0)
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Şarkı listesi boş olamaz.")));
+                    return;
+                }
+
+                if (songs.Count > 50)
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Tek seferde en fazla 50 şarkı eşleştirilebilir.")));
+                    return;
+                }
 
                 var results = await _spotifyService.MatchSongsAsync(user.UserId, songs);
                 
@@ -131,8 +173,9 @@ namespace moodify_ai_app.Controllers
             }
             catch (Exception ex)
             {
+                _logger.Error(ex, $"Error matching songs for user {user.UserId}");
                 context.Response.ContentType = "application/json";
-                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError(ex.Message)));
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Şarkı eşleştirme sırasında beklenmeyen bir hata oluştu.")));
             }
         }
 
@@ -146,21 +189,68 @@ namespace moodify_ai_app.Controllers
                     json = await reader.ReadToEndAsync();
                 }
 
+                // Rate Limiting: Abuse ve API maliyet koruması (Kullanıcı başına dakikada max 5 istek)
+                if (RateLimiter.IsLimitExceeded($"spotify_save_{user.UserId}", 5, 60))
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.StatusCode = 429;
+                    context.Response.Headers.Add("Retry-After", "60");
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çok hızlı çalma listesi kaydetme isteği gönderiyorsunuz. Lütfen biraz bekleyip tekrar deneyiniz.")));
+                    return;
+                }
+
                 var request = JsonConvert.DeserializeObject<dynamic>(json);
-                string customName = request.customName;
+                if (request == null || request.customName == null || request.matchedUris == null)
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çalma listesi adı ve şarkı adresleri zorunludur.")));
+                    return;
+                }
+
+                string customName = ((string)request.customName)?.Trim();
                 List<string> uris = request.matchedUris.ToObject<List<string>>();
+
+                // Girdi Sınırları ve Abuse Koruması
+                if (string.IsNullOrWhiteSpace(customName))
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çalma listesi ismi boş bırakılamaz.")));
+                    return;
+                }
+
+                if (customName.Length > 100)
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çalma listesi ismi en fazla 100 karakter olabilir.")));
+                    return;
+                }
+
+                if (uris == null || uris.Count == 0)
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Kaydedilecek şarkı bulunamadı.")));
+                    return;
+                }
+
+                if (uris.Count > 50)
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çalma listesine tek seferde en fazla 50 şarkı kaydedilebilir.")));
+                    return;
+                }
 
                 var playlistId = await _spotifyService.CreatePlaylistForUserAsync(user.UserId, customName, uris);
 
                 context.Response.ContentType = "application/json";
                 context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new { 
                     spotifyUrl = $"https://open.spotify.com/playlist/{playlistId}" 
-                })));
+                }, "Çalma listeniz başarıyla Spotify hesabınıza kaydedildi!")));
             }
             catch (Exception ex)
             {
+                _logger.Error(ex, $"Error saving playlist for user {user.UserId}");
                 context.Response.ContentType = "application/json";
-                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError(ex.Message)));
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çalma listesi kaydedilirken beklenmeyen bir hata oluştu.")));
             }
         }
     }

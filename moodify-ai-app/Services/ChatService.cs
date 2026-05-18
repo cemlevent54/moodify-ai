@@ -38,8 +38,12 @@ namespace moodify_ai_app.Services
             return sessionId;
         }
 
-        public void SaveUserMessage(Guid sessionId, string content)
+        public void SaveUserMessage(Guid sessionId, Guid userId, string content)
         {
+            if (!_chatRepository.IsSessionOwnedByUser(sessionId, userId))
+            {
+                throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
+            }
             _chatRepository.SaveMessage(sessionId, 1, content);
         }
 
@@ -100,11 +104,15 @@ namespace moodify_ai_app.Services
             string userContent, 
             Func<string, Task> onChunkReceived)
         {
-            // 1. Ensure Session
+            // 1. Ensure Session & Verify Ownership
+            if (sessionId != Guid.Empty && !_chatRepository.IsSessionOwnedByUser(sessionId, userId))
+            {
+                throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
+            }
             sessionId = EnsureSession(userId, sessionId, userContent);
 
             // 2. Save User Message
-            SaveUserMessage(sessionId, userContent);
+            SaveUserMessage(sessionId, userId, userContent);
 
             // 3. Prepare AI Request
             var chatRepository = new ChatRepository();
@@ -178,6 +186,96 @@ namespace moodify_ai_app.Services
                 NLog.LogManager.GetCurrentClassLogger().Error(ex, "Service-level auto-save failed");
             }
             return null;
+        }
+
+        public List<ChatSession> GetUserSessions(Guid userId)
+        {
+            return _chatRepository.GetUserSessions(userId);
+        }
+
+        public bool IsSessionOwnedByUser(Guid sessionId, Guid userId)
+        {
+            return _chatRepository.IsSessionOwnedByUser(sessionId, userId);
+        }
+
+        public bool IsPlaylistOwnedByUser(Guid playlistId, Guid userId)
+        {
+            return _chatRepository.IsPlaylistOwnedByUser(playlistId, userId);
+        }
+
+        public List<object> GetSessionMessages(Guid sessionId, Guid userId)
+        {
+            if (!_chatRepository.IsSessionOwnedByUser(sessionId, userId))
+            {
+                throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
+            }
+            var messages = _chatRepository.GetSessionMessagesFull(sessionId);
+            return messages.Select(m => new {
+                role = (int)m.Role == 1 ? "user" : "assistant",
+                text = (string)m.Content,
+                isActionable = (bool)m.IsActionable,
+                hasAction = (Guid?)m.DraftId != null,
+                actionData = (Guid?)m.DraftId != null ? new { 
+                    draftId = m.DraftId, 
+                    playlistName = m.PlaylistName,
+                    songs = m.Songs 
+                } : null
+            }).Cast<object>().ToList();
+        }
+
+        public async Task<string> ExecutePlaylistCreationAsync(Guid draftId, Guid userId)
+        {
+            // 1. Sahiplik Kontrolü
+            if (!_chatRepository.IsPlaylistOwnedByUser(draftId, userId))
+            {
+                throw new UnauthorizedAccessException("Bu çalma listesini oluşturmak için yetkiniz bulunmamaktadır.");
+            }
+
+            // 2. Taslak Detayları
+            var playlistDraft = _chatRepository.GetPlaylistById(draftId);
+            if (playlistDraft == null)
+            {
+                throw new KeyNotFoundException("Taslak çalma listesi bulunamadı.");
+            }
+
+            // 3. Spotify Durum Kontrolü
+            var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
+            if (!spotifyStatus.IsConnected)
+            {
+                throw new InvalidOperationException("Spotify hesabınız bağlı değil. Lütfen önce profil ayarlarından Spotify hesabınızı bağlayın.");
+            }
+
+            var spotifyService = new SpotifyService();
+            var accessToken = await spotifyService.GetValidAccessTokenAsync(userId);
+            if (string.IsNullOrEmpty(accessToken))
+            {
+                throw new InvalidOperationException("Spotify erişim anahtarı yenilenemedi. Lütfen Spotify bağlantınızı tazeleyin.");
+            }
+
+            // 4. Şarkıları Spotify üzerinde ara ve eşleştir
+            List<string> matchedUris = new List<string>();
+            foreach (var songName in playlistDraft.Value.Songs)
+            {
+                var uri = await spotifyService.SearchTrackAsync(accessToken, songName);
+                if (!string.IsNullOrEmpty(uri))
+                {
+                    matchedUris.Add(uri);
+                }
+            }
+
+            if (matchedUris.Count == 0)
+            {
+                throw new InvalidOperationException("Spotify üzerinde eşleşen hiçbir şarkı bulunamadı.");
+            }
+
+            // 5. Çalma listesini oluştur ve şarkıları ekle
+            string playlistId = await spotifyService.CreatePlaylistForUserAsync(userId, playlistDraft.Value.ProposedName, matchedUris);
+            string spotifyUrl = $"https://open.spotify.com/playlist/{playlistId}";
+
+            // 6. Durumu Güncelle
+            _chatRepository.UpdatePlaylistStatus(draftId, "Created");
+
+            return spotifyUrl;
         }
     }
 }

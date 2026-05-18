@@ -25,6 +25,11 @@ namespace moodify_ai_app.Services
             {
                 throw new InvalidOperationException("JWT_SECRET_KEY, JWT_ISSUER ve JWT_AUDIENCE değerleri .env dosyasında bulunamadı.");
             }
+
+            if (Encoding.UTF8.GetBytes(_secretKey).Length < 32)
+            {
+                throw new InvalidOperationException("JWT_SECRET_KEY en az 32 karakter (256-bit) uzunluğunda olmalıdır.");
+            }
         }
 
         public string GenerateAccessToken(Guid userId, string username, string email)

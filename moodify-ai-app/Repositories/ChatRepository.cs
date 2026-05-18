@@ -180,5 +180,111 @@ namespace moodify_ai_app.Repositories
             catch (Exception ex) { _logger.Error(ex, "Error creating playlist draft"); throw; }
             finally { DbConnectionHelper.SafeClose(connection); }
         }
+
+        public bool IsSessionOwnedByUser(Guid sessionId, Guid userId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "SELECT COUNT(1) FROM chat_sessions WHERE session_id = @sid AND user_id = @uid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    command.Parameters.AddWithValue("@uid", userId);
+                    long count = Convert.ToInt64(command.ExecuteScalar());
+                    return count > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error checking session ownership");
+                return false;
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        public bool IsPlaylistOwnedByUser(Guid playlistId, Guid userId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = @"
+                    SELECT COUNT(1) 
+                    FROM playlists p 
+                    JOIN chat_sessions s ON p.session_id = s.session_id 
+                    WHERE p.playlist_id = @pid AND s.user_id = @uid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@pid", playlistId);
+                    command.Parameters.AddWithValue("@uid", userId);
+                    long count = Convert.ToInt64(command.ExecuteScalar());
+                    return count > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error checking playlist ownership");
+                return false;
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        public (Guid PlaylistId, Guid SessionId, string ProposedName, List<string> Songs, string Status)? GetPlaylistById(Guid playlistId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "SELECT playlist_id, session_id, proposed_name, raw_songs_data, status FROM playlists WHERE playlist_id = @pid LIMIT 1";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@pid", playlistId);
+                    using (var reader = command.ExecuteReader())
+                    {
+                        if (reader.Read())
+                        {
+                            string songsJson = reader.IsDBNull(3) ? "[]" : reader.GetString(3);
+                            return (
+                                PlaylistId: reader.GetGuid(0),
+                                SessionId: reader.GetGuid(1),
+                                ProposedName: reader.GetString(2),
+                                Songs: JsonConvert.DeserializeObject<List<string>>(songsJson),
+                                Status: reader.IsDBNull(4) ? "Pending" : reader.GetString(4)
+                            );
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error fetching playlist by ID");
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+            return null;
+        }
+
+        public bool UpdatePlaylistStatus(Guid playlistId, string status)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "UPDATE playlists SET status = @status WHERE playlist_id = @pid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@pid", playlistId);
+                    command.Parameters.AddWithValue("@status", status);
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error updating playlist status");
+                return false;
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
     }
 }
