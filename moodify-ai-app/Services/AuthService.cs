@@ -81,7 +81,7 @@ namespace moodify_ai_app.Services
             if (userRecord == null)
             {
                 _logger.Warn($"Login failed. User not found: {identifier}");
-                return ApiResponse<AuthResultDto>.CreateError("Kullanıcı bulunamadı.");
+                return ApiResponse<AuthResultDto>.CreateError("Kullanıcı adı veya şifre hatalı.");
             }
 
             // BCrypt Hash Doğrulaması
@@ -99,7 +99,7 @@ namespace moodify_ai_app.Services
             if (!isPasswordValid)
             {
                 _logger.Warn($"Login failed. Incorrect password for: {identifier}");
-                return ApiResponse<AuthResultDto>.CreateError("Şifre hatalı.");
+                return ApiResponse<AuthResultDto>.CreateError("Kullanıcı adı veya şifre hatalı.");
             }
 
             // Token Üretimi
@@ -140,12 +140,57 @@ namespace moodify_ai_app.Services
             // Normalizasyon (Küçük/Büyük harf ve boşluk duyarlılığı için)
             username = username.Trim();
             email = email.Trim().ToLowerInvariant();
+            if (fullName != null) fullName = fullName.Trim();
 
-            // Şifreyi Hashle
-            string hashedPassword = BCrypt.Net.BCrypt.HashPassword(password);
+            // 1. Kullanıcı adı doğrulamaları
+            if (username.Length < 3 || username.Length > 30)
+            {
+                return ApiResponse<bool>.CreateError("Kullanıcı adı en az 3, en fazla 30 karakter uzunluğunda olmalıdır.");
+            }
+            if (!System.Text.RegularExpressions.Regex.IsMatch(username, "^[a-zA-Z0-9_]+$"))
+            {
+                return ApiResponse<bool>.CreateError("Kullanıcı adı sadece harf, rakam ve alt çizgi (_) içerebilir.");
+            }
+
+            // 2. E-posta adresi doğrulamaları
+            if (email.Length > 100)
+            {
+                return ApiResponse<bool>.CreateError("E-posta adresi en fazla 100 karakter olabilir.");
+            }
+            string emailPattern = @"^[^@\s]+@[^@\s]+\.[^@\s]+$";
+            if (!System.Text.RegularExpressions.Regex.IsMatch(email, emailPattern))
+            {
+                return ApiResponse<bool>.CreateError("Geçersiz e-posta adresi formatı.");
+            }
+
+            // 3. Şifre karmaşıklık doğrulamaları
+            if (password.Length < 8 || password.Length > 100)
+            {
+                return ApiResponse<bool>.CreateError("Şifre en az 8, en fazla 100 karakter uzunluğunda olmalıdır.");
+            }
+            bool hasUpper = false, hasLower = false, hasDigit = false;
+            foreach (char c in password)
+            {
+                if (char.IsUpper(c)) hasUpper = true;
+                else if (char.IsLower(c)) hasLower = true;
+                else if (char.IsDigit(c)) hasDigit = true;
+            }
+            if (!hasUpper || !hasLower || !hasDigit)
+            {
+                return ApiResponse<bool>.CreateError("Şifre en az bir büyük harf, bir küçük harf ve bir rakam içermelidir.");
+            }
+
+            // 4. Ad Soyad uzunluk doğrulaması
+            if (!string.IsNullOrEmpty(fullName) && fullName.Length > 100)
+            {
+                return ApiResponse<bool>.CreateError("Ad soyad en fazla 100 karakter olabilir.");
+            }
 
             try
             {
+                // Şifreyi Hashle
+                string hashedPassword = BCrypt.Net.BCrypt.HashPassword(password);
+
                 bool isCreated = _userRepository.CreateUser(username, email, hashedPassword, fullName);
                 if (isCreated)
                 {
@@ -155,7 +200,12 @@ namespace moodify_ai_app.Services
             }
             catch (Exception ex)
             {
-                return ApiResponse<bool>.CreateError(ex.Message); // "Bu kullanıcı adı veya e-posta zaten kullanılıyor." tarzı mesajlar buraya düşer.
+                _logger.Error(ex, "Kayıt işlemi sırasında hata oluştu.");
+                if (ex.Message == "Bu kullanıcı zaten mevcut.")
+                {
+                    return ApiResponse<bool>.CreateError("Bu kullanıcı adı veya e-posta zaten kullanılıyor.");
+                }
+                return ApiResponse<bool>.CreateError("Kayıt işlemi sırasında beklenmeyen bir hata oluştu.");
             }
         }
 

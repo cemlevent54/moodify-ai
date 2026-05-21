@@ -269,6 +269,7 @@
     <Compile Include="Infrastructure\DbConnectionHelper.cs" />
     <Compile Include="Infrastructure\EnvReader.cs" />
     <Compile Include="Infrastructure\AiConfig.cs" />
+    <Compile Include="Infrastructure\RateLimiter.cs" />
     <Compile Include="DTOs\ApiResponse\ApiResponse.cs" />
     <Compile Include="Models\User.cs" />
     <Compile Include="DTOs\Login\AuthResult.cs" />

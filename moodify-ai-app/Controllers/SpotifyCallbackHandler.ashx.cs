@@ -3,7 +3,6 @@ using System.Web;
 using System.Threading.Tasks;
 using moodify_ai_app.Services;
 using moodify_ai_app.Infrastructure;
-using moodify_ai_app.Repositories;
 using NLog;
 
 namespace moodify_ai_app.Controllers
@@ -12,7 +11,6 @@ namespace moodify_ai_app.Controllers
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
         private readonly SpotifyService _spotifyService = new SpotifyService();
-        private readonly UserRepository _userRepository = new UserRepository();
 
         public override async Task ProcessRequestAsync(HttpContext context)
         {
@@ -27,11 +25,32 @@ namespace moodify_ai_app.Controllers
                 return;
             }
 
-            if (string.IsNullOrEmpty(code))
+            if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(state))
             {
-                context.Response.Redirect("/settings?error=no_code");
+                context.Response.Redirect("/settings?error=invalid_callback");
                 return;
             }
+
+            // CSRF Koruması: State doğrulaması
+            var stateCookie = context.Request.Cookies["SpotifyState"];
+            if (stateCookie == null || string.IsNullOrEmpty(stateCookie.Value) || stateCookie.Value != state)
+            {
+                _logger.Error("Spotify callback rejected: State mismatch or state cookie expired.");
+                context.Response.Redirect("/settings?error=state_mismatch");
+                return;
+            }
+
+            // Kullanılmış state cookie'sini temizle
+            bool isLocal = context.Request.IsLocal || context.Request.Url.Host == "localhost" || context.Request.Url.Host == "127.0.0.1" || context.Request.Url.Host == "::1";
+            var clearCookie = new HttpCookie("SpotifyState")
+            {
+                HttpOnly = true,
+                Secure = !isLocal || context.Request.IsSecureConnection,
+                SameSite = SameSiteMode.Lax,
+                Expires = DateTime.UtcNow.AddDays(-1),
+                Path = "/"
+            };
+            context.Response.Cookies.Add(clearCookie);
 
             try
             {
@@ -51,13 +70,10 @@ namespace moodify_ai_app.Controllers
 
                 // Spotify kullanıcı bilgisini al
                 var spotifyProfile = await _spotifyService.GetUserProfileAsync(tokens.AccessToken);
-                
-                string spotifyDisplayName = !string.IsNullOrEmpty(spotifyProfile.DisplayName) 
-                    ? spotifyProfile.DisplayName 
-                    : spotifyProfile.Id;
 
                 // Veritabanına kaydet (Kritik: Spotify ID'sini kaydetmeliyiz, DisplayName değil)
-                bool success = _userRepository.UpdateSpotifyTokens(currentUser.UserId, spotifyProfile.Id, tokens.RefreshToken);
+                // C-S-R standardı gereği repository yerine servisi çağırıyoruz.
+                bool success = _spotifyService.UpdateSpotifyTokens(currentUser.UserId, spotifyProfile.Id, tokens.RefreshToken);
 
                 if (success)
                 {
@@ -71,8 +87,9 @@ namespace moodify_ai_app.Controllers
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "Error processing Spotify callback");
-                context.Response.Redirect("/settings?error=processing_failed", false);
+                string correlationId = Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
+                _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Error processing Spotify callback.");
+                context.Response.Redirect($"/settings?error=processing_failed&code={correlationId}", false);
                 context.ApplicationInstance.CompleteRequest();
             }
         }

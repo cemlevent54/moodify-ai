@@ -8,8 +8,8 @@ using moodify_ai_app.Services;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
-using moodify_ai_app.Repositories;
 using moodify_ai_app.Infrastructure;
+using moodify_ai_app.Repositories;
 
 namespace moodify_ai_app.Controllers
 {
@@ -86,8 +86,25 @@ namespace moodify_ai_app.Controllers
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "Error in ChatController");
-                WriteResponse(context, ApiResponse<object>.CreateError("Internal server error."));
+                string correlationId = Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
+                if (ex is Npgsql.NpgsqlException || ex is TimeoutException)
+                {
+                    _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Database connection or query failed in ChatController.");
+                    context.Response.StatusCode = 503;
+                    WriteResponse(context, ApiResponse<object>.CreateError($"Veritabanı bağlantısı sağlanamadı. Lütfen daha sonra tekrar deneyiniz. (Hata Kodu: {correlationId})"));
+                }
+                else if (ex.Message.Contains("Spotify") || ex.Message.Contains("AI Provider") || ex is System.Net.Http.HttpRequestException)
+                {
+                    _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] External API dependency failed in ChatController.");
+                    context.Response.StatusCode = 502;
+                    WriteResponse(context, ApiResponse<object>.CreateError($"Harici servis bağlantısı başarısız oldu. Lütfen daha sonra tekrar deneyiniz. (Hata Kodu: {correlationId})"));
+                }
+                else
+                {
+                    _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Unexpected error in ChatController.");
+                    context.Response.StatusCode = 500;
+                    WriteResponse(context, ApiResponse<object>.CreateError($"İşlem sırasında beklenmeyen bir hata oluştu. (Hata Kodu: {correlationId})"));
+                }
             }
         }
 
@@ -99,7 +116,8 @@ namespace moodify_ai_app.Controllers
                 var user = authHelper.GetCurrentUser();
                 if (user == null)
                 {
-                    WriteResponse(context, ApiResponse<object>.CreateError("Unauthorized."));
+                    context.Response.StatusCode = 401;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Kimlik doğrulama başarısız. Lütfen tekrar giriş yapın."));
                     return;
                 }
 
@@ -110,19 +128,15 @@ namespace moodify_ai_app.Controllers
                     return;
                 }
 
-                var messages = new ChatRepository().GetSessionMessagesFull(sessionId);
-                var result = messages.Select(m => new {
-                    role = (int)m.Role == 1 ? "user" : "assistant",
-                    text = (string)m.Content,
-                    isActionable = (bool)m.IsActionable,
-                    hasAction = (Guid?)m.DraftId != null,
-                    actionData = (Guid?)m.DraftId != null ? new { 
-                        draftId = m.DraftId, 
-                        playlistName = m.PlaylistName,
-                        songs = m.Songs 
-                    } : null
-                }).ToList();
+                var chatService = new ChatService();
+                if (!chatService.IsSessionOwnedByUser(sessionId, user.UserId))
+                {
+                    context.Response.StatusCode = 403;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır."));
+                    return;
+                }
 
+                var result = chatService.GetSessionMessages(sessionId, user.UserId);
                 WriteResponse(context, ApiResponse<object>.CreateSuccess(result));
             }
             catch (Exception ex)
@@ -141,11 +155,12 @@ namespace moodify_ai_app.Controllers
                 
                 if (user == null)
                 {
-                    WriteResponse(context, ApiResponse<object>.CreateError("Unauthorized."));
+                    context.Response.StatusCode = 401;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Kimlik doğrulama başarısız. Lütfen tekrar giriş yapın."));
                     return;
                 }
 
-                var sessions = new ChatRepository().GetUserSessions(user.UserId);
+                var sessions = new ChatService().GetUserSessions(user.UserId);
                 WriteResponse(context, ApiResponse<List<ChatSession>>.CreateSuccess(sessions));
             }
             catch (Exception ex)
@@ -159,11 +174,55 @@ namespace moodify_ai_app.Controllers
         {
             try
             {
+                var authHelper = new AuthHelper(context);
+                var user = authHelper.GetCurrentUser();
+                if (user == null)
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.StatusCode = 401;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Kimlik doğrulama başarısız. Lütfen tekrar giriş yapın."));
+                    return;
+                }
+
                 var dto = JsonConvert.DeserializeObject<ChatMessageRequestDto>(requestBody);
                 if (dto == null || string.IsNullOrWhiteSpace(dto.Content))
                 {
                     context.Response.ContentType = "application/json";
-                    WriteResponse(context, ApiResponse<object>.CreateError("SessionId and Content are required."));
+                    WriteResponse(context, ApiResponse<object>.CreateError("Gövde ve İçerik alanları zorunludur."));
+                    return;
+                }
+
+                string content = dto.Content.Trim();
+                if (string.IsNullOrEmpty(content))
+                {
+                    context.Response.ContentType = "application/json";
+                    WriteResponse(context, ApiResponse<object>.CreateError("Mesaj içeriği boş olamaz."));
+                    return;
+                }
+
+                if (content.Length > 8000)
+                {
+                    context.Response.ContentType = "application/json";
+                    WriteResponse(context, ApiResponse<object>.CreateError("Mesaj içeriği en fazla 8000 karakter olabilir."));
+                    return;
+                }
+
+                // Rate Limiting: LLM maliyet ve kötüye kullanım koruması (Kullanıcı başına dakikada max 10 mesaj)
+                if (RateLimiter.IsLimitExceeded($"chat_{user.UserId}", 10, 60))
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.StatusCode = 429;
+                    context.Response.Headers.Add("Retry-After", "60");
+                    WriteResponse(context, ApiResponse<object>.CreateError("Çok hızlı mesaj gönderiyorsunuz. Lütfen biraz bekleyip tekrar deneyiniz."));
+                    return;
+                }
+
+                var chatService = new ChatService();
+                if (dto.SessionId != Guid.Empty && !chatService.IsSessionOwnedByUser(dto.SessionId, user.UserId))
+                {
+                    context.Response.ContentType = "application/json";
+                    context.Response.StatusCode = 403;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır."));
                     return;
                 }
 
@@ -172,11 +231,10 @@ namespace moodify_ai_app.Controllers
                 context.Response.Buffer = false;
                 context.Response.CacheControl = "no-cache";
 
-                var chatService = new ChatService();
                 var result = await chatService.ProcessStreamingChatAsync(
-                    dto.UserId, 
+                    user.UserId, 
                     dto.SessionId, 
-                    dto.Content,
+                    content,
                     async (chunk) => {
                         context.Response.Write($"data: {JsonConvert.SerializeObject(new { text = chunk, sessionId = dto.SessionId })}\n\n");
                         context.Response.Flush();
@@ -190,9 +248,10 @@ namespace moodify_ai_app.Controllers
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "Error in HandleSendMessage streaming");
+                string correlationId = Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
+                _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Error in HandleSendMessage streaming.");
                 try {
-                    context.Response.Write($"data: {JsonConvert.SerializeObject(new { error = "İşlem sırasında bir hata oluştu." })}\n\n");
+                    context.Response.Write($"data: {JsonConvert.SerializeObject(new { error = $"İşlem sırasında beklenmeyen bir hata oluştu. (Hata Kodu: {correlationId})" })}\n\n");
                     context.Response.Flush();
                 } catch { /* Response might be closed */ }
             }
@@ -200,21 +259,49 @@ namespace moodify_ai_app.Controllers
 
         private async Task HandleExecuteAction(HttpContext context, string requestBody)
         {
-            var dto = JsonConvert.DeserializeObject<ChatActionRequestDto>(requestBody);
-            if (dto == null || dto.DraftId == Guid.Empty)
+            try
             {
-                WriteResponse(context, ApiResponse<object>.CreateError("DraftId is required."));
-                return;
-            }
+                var authHelper = new AuthHelper(context);
+                var user = authHelper.GetCurrentUser();
+                if (user == null)
+                {
+                    context.Response.StatusCode = 401;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Kimlik doğrulama başarısız. Lütfen tekrar giriş yapın."));
+                    return;
+                }
 
-            // Spotify execution logic will come here
-            // result = await _spotifyService.ExecutePlaylistCreation(dto.DraftId, dto.UserId);
-            
-            _logger.Info($"Mocking Spotify Execution for DraftId: {dto.DraftId}");
-            
-            WriteResponse(context, ApiResponse<object>.CreateSuccess(new { 
-                spotifyUrl = "https://open.spotify.com/playlist/mock_id" 
-            }, "Liste başarıyla oluşturuldu!"));
+                var dto = JsonConvert.DeserializeObject<ChatActionRequestDto>(requestBody);
+                if (dto == null || dto.DraftId == Guid.Empty)
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateError("DraftId alanı zorunludur."));
+                    return;
+                }
+
+                var chatService = new ChatService();
+                string spotifyUrl = await chatService.ExecutePlaylistCreationAsync(dto.DraftId, user.UserId);
+
+                WriteResponse(context, ApiResponse<object>.CreateSuccess(new { 
+                    spotifyUrl = spotifyUrl 
+                }, "Çalma listeniz Spotify hesabınızda başarıyla oluşturuldu!"));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                context.Response.StatusCode = 403;
+                WriteResponse(context, ApiResponse<object>.CreateError(ex.Message));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                WriteResponse(context, ApiResponse<object>.CreateError(ex.Message));
+            }
+            catch (InvalidOperationException ex)
+            {
+                WriteResponse(context, ApiResponse<object>.CreateError(ex.Message));
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error executing Spotify action");
+                WriteResponse(context, ApiResponse<object>.CreateError("Çalma listesi oluşturulurken beklenmeyen bir hata oluştu."));
+            }
         }
 
         private void WriteResponse(HttpContext context, object responseObj)

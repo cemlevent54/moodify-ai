@@ -4,8 +4,9 @@
     <!-- Chats container -->
     <div class="chat-container">
         <div class="default-text">
+            <span class="material-symbols-rounded text-primary-spotify mb-3" style="font-size: 64px;">graphic_eq</span>
             <h1>Moodify AI</h1>
-            <p>Start a conversation and explore the power of AI.<br> Your chat history will be displayed here.</p>
+            <p>Müzik modunu anlat, senin için en iyisini bulayım.<br> Ne dinlemek istersin?</p>
         </div>
     </div>
     
@@ -13,7 +14,7 @@
     <div class="typing-container">
       <div class="typing-content">
         <div class="typing-textarea">
-          <textarea id="chat-input" spellcheck="false" placeholder="Enter a prompt here" required></textarea>
+          <textarea id="chat-input" spellcheck="false" placeholder="Mesajınızı yazın..." required></textarea>
           <span id="send-btn" class="material-symbols-rounded">send</span>
         </div>
 
