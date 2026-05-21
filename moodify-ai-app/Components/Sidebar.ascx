@@ -4,11 +4,11 @@
     <div class="sidebar-header">
         <a href="/chat/new-chat" class="new-chat-btn" id="new-chat-btn">
             <span class="material-symbols-rounded">add</span>
-            New Chat
+            Yeni Sohbet
         </a>
     </div>
     <div class="sidebar-history">
-        <p class="history-title">Recent</p>
+        <p class="history-title">Geçmiş</p>
         <ul class="chat-list" id="sidebar-chat-list">
             <!-- Sessions will be loaded dynamically via JS -->
         </ul>

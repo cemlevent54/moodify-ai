@@ -1,0 +1,85 @@
+.settings-content {
+    flex: 1;
+    padding: 40px;
+    overflow-y: auto;
+    color: var(--text-primary, #ffffff);
+    background-color: var(--chat-bg, #121212);
+}
+
+.settings-header {
+    margin-bottom: 30px;
+}
+
+.settings-header h1 {
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--text-primary, #ffffff);
+}
+
+.settings-header p {
+    color: var(--text-muted, #a7a7a7);
+}
+
+.settings-section {
+    background: var(--bg-surface, #181818);
+    border-radius: 16px;
+    padding: 25px;
+    margin-bottom: 20px;
+    border: 1px solid var(--border-color, #282828);
+}
+
+.section-title {
+    font-size: 1.2rem;
+    font-weight: 700;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-primary, #ffffff);
+}
+
+.spotify-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 15px;
+    border-radius: 12px;
+    background: var(--bg-elevated, #282828);
+}
+
+.status-badge {
+    padding: 5px 12px;
+    border-radius: 50px;
+    font-size: 0.8rem;
+    font-weight: bold;
+}
+
+.status-connected { 
+    background: var(--primary-color, #1DB954); 
+    color: #000000; 
+}
+
+.status-disconnected { 
+    background: #555555; 
+    color: #ffffff; 
+}
+
+.spotify-btn {
+    background: var(--primary-color, #1DB954);
+    color: #000000;
+    border: none;
+    padding: 12px 24px;
+    border-radius: 50px;
+    font-weight: bold;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: transform 0.2s, background-color 0.2s;
+}
+
+.spotify-btn:hover {
+    transform: scale(1.05);
+    background: #1ed760;
+    color: #000000;
+}

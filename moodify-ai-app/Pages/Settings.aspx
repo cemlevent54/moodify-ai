@@ -8,70 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Moodify AI - Ayarlar</title>
     <link rel="stylesheet" href="/styles/chat-style.css" />
-    <style>
-        .settings-content {
-            flex: 1;
-            padding: 40px;
-            overflow-y: auto;
-            color: white;
-        }
-        .settings-header {
-            margin-bottom: 30px;
-        }
-        .settings-header h1 {
-            font-size: 2rem;
-            font-weight: 800;
-        }
-        .settings-section {
-            background: #1e1e1e;
-            border-radius: 16px;
-            padding: 25px;
-            margin-bottom: 20px;
-            border: 1px solid #333;
-        }
-        .section-title {
-            font-size: 1.2rem;
-            font-weight: 700;
-            margin-bottom: 20px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        .spotify-status {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 15px;
-            border-radius: 12px;
-            background: #282828;
-        }
-        .status-badge {
-            padding: 5px 12px;
-            border-radius: 50px;
-            font-size: 0.8rem;
-            font-weight: bold;
-        }
-        .status-connected { background: #1DB954; color: black; }
-        .status-disconnected { background: #555; color: white; }
-        
-        .spotify-btn {
-            background: #1DB954;
-            color: black;
-            border: none;
-            padding: 12px 24px;
-            border-radius: 50px;
-            font-weight: bold;
-            text-decoration: none;
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            transition: transform 0.2s;
-        }
-        .spotify-btn:hover {
-            transform: scale(1.05);
-            background: #1ed760;
-        }
-    </style>
+    <link rel="stylesheet" href="/styles/settings.css" />
 </head>
 <body>
     <form id="form1" runat="server">
