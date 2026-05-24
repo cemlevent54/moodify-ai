@@ -1,6 +1,11 @@
 <%@ Control Language="C#" AutoEventWireup="true" CodeBehind="ChatArea.ascx.cs" Inherits="moodify_ai_app.Components.ChatArea" %>
 
 <div class="chat-area">
+    <!-- Chat title header -->
+    <div class="chat-title-bar" id="chat-title-bar" style="display:none;">
+        <span class="material-symbols-rounded">chat_bubble</span>
+        <span id="chat-title-text"></span>
+    </div>
     <!-- Chats container -->
     <div class="chat-container">
         <div class="default-text">

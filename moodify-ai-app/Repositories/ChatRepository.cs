@@ -19,15 +19,18 @@ namespace moodify_ai_app.Repositories
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
 
-        public List<ChatSession> GetUserSessions(Guid userId)
+        public List<ChatSession> GetUserSessions(Guid userId, int limit = 0)
         {
             var sessions = new List<ChatSession>();
             using (var conn = DbConnectionHelper.GetConnection())
             {
                 conn.Open();
-                using (var cmd = new NpgsqlCommand("SELECT session_id, user_id, title, created_at FROM chat_sessions WHERE user_id = @userId ORDER BY created_at DESC", conn))
+                string sql = "SELECT session_id, user_id, title, created_at FROM chat_sessions WHERE user_id = @userId ORDER BY created_at DESC";
+                if (limit > 0) sql += " LIMIT @limit";
+                using (var cmd = new NpgsqlCommand(sql, conn))
                 {
                     cmd.Parameters.AddWithValue("userId", userId);
+                    if (limit > 0) cmd.Parameters.AddWithValue("limit", limit);
                     using (var reader = cmd.ExecuteReader())
                     {
                         while (reader.Read())
@@ -286,5 +289,28 @@ namespace moodify_ai_app.Repositories
             }
             finally { DbConnectionHelper.SafeClose(connection); }
         }
+
+        public bool UpdateSessionTitle(Guid sessionId, string title)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "UPDATE chat_sessions SET title = @title WHERE session_id = @sid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    command.Parameters.AddWithValue("@title", title);
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error updating session title");
+                return false;
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
     }
 }
+

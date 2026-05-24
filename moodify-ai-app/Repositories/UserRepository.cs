@@ -121,7 +121,7 @@ namespace moodify_ai_app.Repositories
             try
             {
                 connection = DbConnectionHelper.OpenConnection();
-                string query = "SELECT spotify_user_id, spotify_refresh_token FROM users WHERE user_id = @userId";
+                string query = "SELECT spotify_user_id, spotify_refresh_token, username FROM users WHERE user_id = @userId";
                 using (var command = new NpgsqlCommand(query, connection))
                 {
                     command.Parameters.AddWithValue("@userId", userId);
@@ -131,7 +131,8 @@ namespace moodify_ai_app.Repositories
                         {
                             return new SpotifyUserStatus {
                                 SpotifyUsername = reader.IsDBNull(0) ? null : reader.GetString(0),
-                                RefreshToken = reader.IsDBNull(1) ? null : reader.GetString(1)
+                                RefreshToken = reader.IsDBNull(1) ? null : reader.GetString(1),
+                                Username = reader.IsDBNull(2) ? null : reader.GetString(2)
                             };
                         }
                     }
@@ -189,5 +190,6 @@ namespace moodify_ai_app.Repositories
         public string RefreshToken { get; set; }
         public bool IsConnected => !string.IsNullOrEmpty(RefreshToken);
         public string AccessToken { get; set; }
+        public string Username { get; set; }
     }
 }

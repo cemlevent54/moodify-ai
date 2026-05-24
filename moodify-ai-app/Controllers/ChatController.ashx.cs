@@ -136,7 +136,10 @@ namespace moodify_ai_app.Controllers
                     return;
                 }
 
-                var result = chatService.GetSessionMessages(sessionId, user.UserId);
+                var messages = chatService.GetSessionMessages(sessionId, user.UserId);
+                var sessions = new ChatService().GetUserSessions(user.UserId, 0);
+                var session = sessions.FirstOrDefault(s => s.SessionId == sessionId);
+                var result = new { title = session?.Title ?? "Sohbet", messages = messages };
                 WriteResponse(context, ApiResponse<object>.CreateSuccess(result));
             }
             catch (Exception ex)
@@ -160,7 +163,12 @@ namespace moodify_ai_app.Controllers
                     return;
                 }
 
-                var sessions = new ChatService().GetUserSessions(user.UserId);
+                int limit = 5;
+                string limitParam = context.Request.QueryString["limit"];
+                if (limitParam == "all") limit = 0;
+                else if (int.TryParse(limitParam, out int parsed) && parsed > 0) limit = parsed;
+
+                var sessions = new ChatService().GetUserSessions(user.UserId, limit);
                 WriteResponse(context, ApiResponse<List<ChatSession>>.CreateSuccess(sessions));
             }
             catch (Exception ex)

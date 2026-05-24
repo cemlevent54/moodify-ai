@@ -56,6 +56,61 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 4000);
     }
 
+    function formatMarkdown(text) {
+        if (!text) return "";
+
+        // Normalize line endings
+        let formatted = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+
+        // 1. Remove JSON code blocks from display
+        formatted = formatted.replace(/```json[\s\S]*?```/g, "").trim();
+
+        // 2. Escape HTML characters to prevent XSS
+        formatted = formatted
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+
+        // 3. Bold: **text** -> <strong>text</strong>
+        formatted = formatted.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+
+        // 4. Italic: *text* -> <em>text</em> (only single *, not ** which is used for bold)
+        formatted = formatted.replace(/(?<!\*)\*(?!\*)(.*?)(?<!\*)\*(?!\*)/g, "<em>$1</em>");
+        formatted = formatted.replace(/_(.*?)_/g, "<em>$1</em>");
+
+        // 5. Inline code: `code` -> <code>code</code>
+        formatted = formatted.replace(/`(.*?)`/g, "<code>$1</code>");
+
+        // 6. Process lines: detect ordered lists, join the rest with <br>
+        const lines = formatted.split("\n");
+        const parts = [];
+        let inList = false;
+
+        for (const line of lines) {
+            const listMatch = line.match(/^(\d+)\.\s+(.+)$/);
+            if (listMatch) {
+                if (!inList) { parts.push("<ol>"); inList = true; }
+                parts.push(`<li>${listMatch[2]}</li>`);
+            } else {
+                if (inList) { parts.push("</ol>"); inList = false; }
+                parts.push(line);
+            }
+        }
+        if (inList) parts.push("</ol>");
+
+        let result = "";
+        for (let i = 0; i < parts.length; i++) {
+            const part = parts[i];
+            const isBlock = part === "<ol>" || part === "</ol>" || part.startsWith("<li>");
+            const prevIsBlock = i > 0 && (parts[i-1] === "<ol>" || parts[i-1] === "</ol>" || parts[i-1].startsWith("<li>"));
+            if (i > 0 && !isBlock && !prevIsBlock) result += "<br>";
+            result += part;
+        }
+
+        return result;
+    }
+
+
 
     if (!authData?.accessToken || isTokenExpired(authData.accessToken)) {
         localStorage.removeItem("moodify_auth");
@@ -122,50 +177,55 @@ document.addEventListener('DOMContentLoaded', () => {
         loadChatByUrl();
     });
 
-    async function loadSessions() {
-        console.log("Loading sessions...");
-        if (!sidebarChatList) {
-            console.error("Sidebar list element (#sidebar-chat-list) NOT found!");
-            return;
-        }
-        
+    async function loadSessions(showAll = false) {
+        if (!sidebarChatList) return;
+
         try {
-            const response = await fetch('/api/chat/sessions', {
+            const url = showAll ? '/api/chat/sessions?limit=all' : '/api/chat/sessions?limit=10';
+            const response = await fetch(url, {
                 method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${authData.accessToken}`
-                }
+                headers: { 'Authorization': `Bearer ${authData.accessToken}` }
             });
             const result = await response.json();
-            console.log("Sessions API Result:", result);
 
-            // Handle both PascalCase and camelCase for safety
             const success = result.success === undefined ? result.Success : result.success;
             const data = result.data === undefined ? result.Data : result.data;
 
-            if (success) {
-                console.log(`Sessions count (raw):`, data ? data.length : 0, data);
-                if (!data || data.length === 0) {
-                    sidebarChatList.innerHTML = `<li class="no-sessions">Henüz geçmişiniz yok.</li>`;
-                    return;
-                }
-                console.log(`Found ${data.length} sessions.`);
-                sidebarChatList.innerHTML = "";
-                data.forEach(session => {
-                    const sId = session.sessionId || session.SessionId;
-                    const sTitle = session.title || session.Title || "Sohbet";
+            if (!success) return;
 
-                    const li = document.createElement("li");
-                    li.innerHTML = `
-                        <a href="/chat/${sId}" class="history-link ${currentChatId === sId ? 'active' : ''}">
-                            <span class="material-symbols-rounded">chat_bubble</span>
-                            <span class="chat-title">${sTitle}</span>
-                        </a>
-                    `;
-                    sidebarChatList.appendChild(li);
+            sidebarChatList.innerHTML = "";
+
+            if (!data || data.length === 0) {
+                sidebarChatList.innerHTML = `<li class="no-sessions">Henüz geçmişiniz yok.</li>`;
+                return;
+            }
+
+            data.forEach(session => {
+                const sId = session.sessionId || session.SessionId;
+                const sTitle = session.title || session.Title || "Sohbet";
+                const li = document.createElement("li");
+                li.innerHTML = `
+                    <a href="/chat/${sId}" class="history-link ${currentChatId === sId ? 'active' : ''}">
+                        <span class="material-symbols-rounded">chat_bubble</span>
+                        <span class="chat-title">${sTitle}</span>
+                    </a>
+                `;
+                sidebarChatList.appendChild(li);
+            });
+
+            // Show "load more" button if we got exactly 10 and haven't loaded all yet
+            if (!showAll && data.length === 10) {
+                const loadMoreLi = document.createElement("li");
+                loadMoreLi.id = "load-more-sessions";
+                loadMoreLi.innerHTML = `<button type="button" class="load-more-btn">Daha Fazla Göster +</button>`;
+                sidebarChatList.appendChild(loadMoreLi);
+
+                loadMoreLi.querySelector(".load-more-btn").addEventListener("click", async () => {
+                    const btn = loadMoreLi.querySelector(".load-more-btn");
+                    btn.disabled = true;
+                    btn.innerHTML = `<span class="sessions-loading-spinner"></span> Yükleniyor...`;
+                    await loadSessions(true);
                 });
-            } else {
-                console.warn("API was successful but Success/success is false or Data/data is missing.");
             }
         } catch (error) {
             console.error("Sessions could not be loaded due to an error:", error);
@@ -179,8 +239,26 @@ document.addEventListener('DOMContentLoaded', () => {
         return chatDiv;
     }
 
+    function showTypingAnimation() {
+        const typingDiv = document.createElement("div");
+        typingDiv.classList.add("chat", "incoming");
+        typingDiv.innerHTML = `<div class="chat-content">
+                                <div class="chat-details">
+                                    <img src="/Content/images/ai-avatar.png" alt="ai" onerror="this.src='https://ui-avatars.com/api/?name=AI&background=282828&color=fff'">
+                                    <div class="typing-animation">
+                                        <span class="typing-dot"></span>
+                                        <span class="typing-dot"></span>
+                                        <span class="typing-dot"></span>
+                                    </div>
+                                </div>
+                               </div>`;
+        chatContainer.appendChild(typingDiv);
+        chatContainer.scrollTo(0, chatContainer.scrollHeight);
+        return typingDiv;
+    }
+
     function renderMessage(role, text, hasAction = false, actionData = null) {
-        const formattedText = text.replaceAll('\n', '<br>');
+        const formattedText = formatMarkdown(text);
         const avatar = role === "user" ? "/Content/images/user-avatar.png" : "/Content/images/ai-avatar.png";
         const avatarAlt = role === "user" ? "user" : "ai";
         const avatarFallback = role === "user" ? "User&background=1db954" : "AI&background=282828";
@@ -188,7 +266,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const html = `<div class="chat-content">
                         <div class="chat-details">
                             <img src="${avatar}" alt="${avatarAlt}" onerror="this.src='https://ui-avatars.com/api/?name=${avatarFallback}&color=fff'">
-                            <p>${formattedText}</p>
+                            <div class="message-text">${formattedText}</div>
                         </div>
                     </div>`;
         
@@ -443,8 +521,11 @@ document.addEventListener('DOMContentLoaded', () => {
         sendButton.style.opacity = "0.5";
         sendButton.style.cursor = "not-allowed";
 
-        // Show empty incoming message for streaming
-        const typingDiv = showTypingAnimation();
+        // Show typing animation before try so catch can also access it
+        let typingDiv;
+        try {
+            typingDiv = showTypingAnimation();
+        } catch(e) { /* DOM not ready edge case */ }
 
         try {
             let isNewChat = !currentChatId || currentChatId === "new-chat";
@@ -466,23 +547,40 @@ document.addEventListener('DOMContentLoaded', () => {
             const reader = response.body.getReader();
             await processStream(reader, typingDiv, isNewChat);
 
-    } catch (error) {
-        console.error('Error sending chat:', error);
-        if (typingDiv && typingDiv.parentElement) try { typingDiv.remove(); } catch (e) {}
-        chatInput.disabled = false;
-        sendButton.disabled = false;
-        sendButton.style.opacity = "";
-        sendButton.style.cursor = "";
-    }
+        } catch (error) {
+            console.error('Error sending chat:', error);
+            if (typingDiv && typingDiv.parentElement) try { typingDiv.remove(); } catch (e) {}
+        } finally {
+            chatInput.disabled = false;
+            sendButton.disabled = false;
+            sendButton.style.opacity = "";
+            sendButton.style.cursor = "";
+            chatInput.focus();
+        }
     };
+
+    const chatTitleBar  = document.querySelector("#chat-title-bar");
+    const chatTitleText = document.querySelector("#chat-title-text");
+
+    function setChatTitle(title) {
+        if (!chatTitleBar || !chatTitleText) return;
+        if (title) {
+            chatTitleText.textContent = title;
+            chatTitleBar.style.display = "flex";
+        } else {
+            chatTitleBar.style.display = "none";
+            chatTitleText.textContent = "";
+        }
+    }
 
     async function loadChatByUrl() {
         if (!chatContainer) return;
         const currentPath = globalThis.location.pathname;
-        chatContainer.innerHTML = ""; 
+        chatContainer.innerHTML = "";
 
         if (currentPath.includes('/chat/new-chat') || currentPath === '/chat' || currentPath === '/chat/') {
             currentChatId = "new-chat";
+            setChatTitle(null);
             chatContainer.innerHTML = `<div class="default-text">
                 <h1>Moodify AI</h1>
                 <p>Müzik modunu anlat, senin için en iyisini bulayım.<br> Ne dinlemek istersin?</p>
@@ -497,13 +595,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     headers: { 'Authorization': `Bearer ${authData.accessToken}` }
                 });
                 const result = await response.json();
-                
-                // Handle both cases
-                const success = result.success === undefined ? result.Success : result.success;
-                const data = result.data === undefined ? result.Data : result.data;
 
-                if (success && data) {
-                    data.forEach((msg, index) => {
+                const success = result.success === undefined ? result.Success : result.success;
+                const payload = result.data === undefined ? result.Data : result.data;
+
+                if (success && payload) {
+                    // API now returns { title, messages }
+                    const title    = payload.title    || payload.Title    || null;
+                    const messages = payload.messages || payload.Messages || (Array.isArray(payload) ? payload : []);
+
+                    setChatTitle(title);
+
+                    messages.forEach((msg, index) => {
                         const mRole = msg.role || msg.Role;
                         const mText = msg.text || msg.Text;
                         const isActionable = msg.isActionable || msg.IsActionable;
@@ -515,7 +618,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             chatContainer.appendChild(msgDiv);
 
                             // Auto-show action card for last message if pending
-                            if (index === data.length - 1 && isActionable && hasAction) {
+                            if (index === messages.length - 1 && isActionable && hasAction) {
                                 renderActionCard(actionData, msgDiv);
                             }
                         }
@@ -552,8 +655,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const aiMsgDiv = renderMessage("assistant", "");
         chatContainer.appendChild(aiMsgDiv);
-        const aiContentP = aiMsgDiv.querySelector("p");
+        const aiContentP = aiMsgDiv.querySelector(".message-text");
         let fullAiText = "";
+        const wasNewChat = isNewChat;
 
         while (true) {
             const { done, value } = await reader.read();
@@ -575,7 +679,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (data.text) {
                             fullAiText += data.text;
                             let displayText = fullAiText.replace(/```json[\s\S]*?```/g, "").trim();
-                            aiContentP.innerHTML = displayText.replaceAll('\n', '<br>');
+                            aiContentP.innerHTML = formatMarkdown(displayText);
                             chatContainer.scrollTo(0, chatContainer.scrollHeight);
                         }
 
@@ -587,10 +691,16 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
 
                         if (data.done) {
-                            if (data.text) aiContentP.innerHTML = data.text.replaceAll('\n', '<br>');
+                            const finalText = data.text || fullAiText.replace(/```json[\s\S]*?```/g, "").trim();
+                            aiContentP.innerHTML = formatMarkdown(finalText);
                             if (data.hasAction && data.actionData) {
                                 renderActionCard(data.actionData, aiMsgDiv);
                                 chatContainer.scrollTo(0, chatContainer.scrollHeight);
+                            }
+                            if (wasNewChat) {
+                                setTimeout(() => {
+                                    loadSessions();
+                                }, 500);
                             }
                         }
                     } catch (e) {

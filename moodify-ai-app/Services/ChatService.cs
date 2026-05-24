@@ -109,6 +109,7 @@ namespace moodify_ai_app.Services
             {
                 throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
             }
+            bool isNewSession = sessionId == Guid.Empty;
             sessionId = EnsureSession(userId, sessionId, userContent);
 
             // 2. Save User Message
@@ -125,7 +126,7 @@ namespace moodify_ai_app.Services
             var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
 
             // 4. Start AI Stream
-            using (var aiResponse = await _aiService.GetAiStreamResponseAsync(historyForAi, spotifyStatus.IsConnected, spotifyStatus.SpotifyUsername))
+            using (var aiResponse = await _aiService.GetAiStreamResponseAsync(historyForAi, spotifyStatus.IsConnected, spotifyStatus.Username))
             {
                 if (!aiResponse.IsSuccessStatusCode)
                 {
@@ -155,7 +156,15 @@ namespace moodify_ai_app.Services
 
                     // 5. Post-Stream Processing
                     string finalFullText = fullResponseBuilder.ToString();
-                    return await HandlePostStreamProcessingAsync(userId, sessionId, finalFullText);
+                    var postResult = await HandlePostStreamProcessingAsync(userId, sessionId, finalFullText);
+
+                    // 6. Generate and set AI title if new session
+                    if (isNewSession)
+                    {
+                        await GenerateAndSetSessionTitleAsync(sessionId, userContent);
+                    }
+
+                    return postResult;
                 }
             }
         }
@@ -188,9 +197,9 @@ namespace moodify_ai_app.Services
             return null;
         }
 
-        public List<ChatSession> GetUserSessions(Guid userId)
+        public List<ChatSession> GetUserSessions(Guid userId, int limit = 0)
         {
-            return _chatRepository.GetUserSessions(userId);
+            return _chatRepository.GetUserSessions(userId, limit);
         }
 
         public bool IsSessionOwnedByUser(Guid sessionId, Guid userId)
@@ -277,5 +286,22 @@ namespace moodify_ai_app.Services
 
             return spotifyUrl;
         }
+
+        private async Task GenerateAndSetSessionTitleAsync(Guid sessionId, string userContent)
+        {
+            try
+            {
+                string aiTitle = await _aiService.GenerateChatTitleAsync(userContent);
+                if (!string.IsNullOrEmpty(aiTitle))
+                {
+                    _chatRepository.UpdateSessionTitle(sessionId, aiTitle);
+                }
+            }
+            catch (Exception ex)
+            {
+                NLog.LogManager.GetCurrentClassLogger().Error(ex, "Failed to generate or update session title");
+            }
+        }
     }
 }
+
