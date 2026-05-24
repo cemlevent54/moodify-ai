@@ -200,30 +200,16 @@ namespace moodify_ai_app.Controllers
                 }
 
                 var request = JsonConvert.DeserializeObject<dynamic>(json);
-                if (request == null || request.customName == null || request.matchedUris == null)
+                if (request == null || request.matchedUris == null)
                 {
                     context.Response.ContentType = "application/json";
-                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çalma listesi adı ve şarkı adresleri zorunludur.")));
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Şarkı adresleri zorunludur.")));
                     return;
                 }
 
-                string customName = ((string)request.customName)?.Trim();
+                string customName = request.customName != null ? ((string)request.customName)?.Trim() : null;
                 List<string> uris = request.matchedUris.ToObject<List<string>>();
-
-                // Girdi Sınırları ve Abuse Koruması
-                if (string.IsNullOrWhiteSpace(customName))
-                {
-                    context.Response.ContentType = "application/json";
-                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çalma listesi ismi boş bırakılamaz.")));
-                    return;
-                }
-
-                if (customName.Length > 100)
-                {
-                    context.Response.ContentType = "application/json";
-                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çalma listesi ismi en fazla 100 karakter olabilir.")));
-                    return;
-                }
+                string draftIdStr = request.draftId != null ? request.draftId.ToString() : null;
 
                 if (uris == null || uris.Count == 0)
                 {
@@ -239,12 +225,42 @@ namespace moodify_ai_app.Controllers
                     return;
                 }
 
-                var playlistId = await _spotifyService.CreatePlaylistForUserAsync(user.UserId, customName, uris);
+                string spotifyUrl;
+
+                // draftId varsa session'ın ana playlist'ine yönlendir (tekrar playlist oluşturmadan ekle)
+                if (Guid.TryParse(draftIdStr, out Guid draftId) && draftId != Guid.Empty)
+                {
+                    var chatService = new ChatService();
+                    spotifyUrl = await chatService.SavePlaylistToSessionAsync(user.UserId, draftId, customName, uris);
+                }
+                else
+                {
+                    // draftId yoksa eski davranış (geriye dönük uyumluluk)
+                    string playlistName = string.IsNullOrWhiteSpace(customName) ? "Moodify Listesi" : customName;
+                    var playlistId = await _spotifyService.CreatePlaylistForUserAsync(user.UserId, playlistName, uris);
+                    spotifyUrl = $"https://open.spotify.com/playlist/{playlistId}";
+                }
 
                 context.Response.ContentType = "application/json";
-                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new { 
-                    spotifyUrl = $"https://open.spotify.com/playlist/{playlistId}" 
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new {
+                    spotifyUrl = spotifyUrl
                 }, "Çalma listeniz başarıyla Spotify hesabınıza kaydedildi!")));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                context.Response.ContentType = "application/json";
+                context.Response.StatusCode = 403;
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError(ex.Message)));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                context.Response.ContentType = "application/json";
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError(ex.Message)));
+            }
+            catch (InvalidOperationException ex)
+            {
+                context.Response.ContentType = "application/json";
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError(ex.Message)));
             }
             catch (Exception ex)
             {

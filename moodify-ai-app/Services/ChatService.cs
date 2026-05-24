@@ -75,7 +75,9 @@ namespace moodify_ai_app.Services
                         var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
                         if (autoSave && spotifyStatus.IsConnected)
                         {
-                            spotifyUrl = await TryPerformAutoSaveAsync(userId, playlistName, songs);
+                            spotifyUrl = await TryPerformAutoSaveAsync(userId, sessionId, playlistName, songs);
+                            if (spotifyUrl != null)
+                                _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
                         }
 
                         finalActionData = new
@@ -98,10 +100,10 @@ namespace moodify_ai_app.Services
             return (aiTextContent, finalActionData);
         }
 
-        public async Task<(string FinalText, object FinalActionData)> ProcessStreamingChatAsync(
-            Guid userId, 
-            Guid sessionId, 
-            string userContent, 
+        public async Task<(string FinalText, object FinalActionData, Guid SessionId)> ProcessStreamingChatAsync(
+            Guid userId,
+            Guid sessionId,
+            string userContent,
             Func<string, Task> onChunkReceived)
         {
             // 1. Ensure Session & Verify Ownership
@@ -164,12 +166,12 @@ namespace moodify_ai_app.Services
                         await GenerateAndSetSessionTitleAsync(sessionId, userContent);
                     }
 
-                    return postResult;
+                    return (postResult.FinalText, postResult.ActionData, sessionId);
                 }
             }
         }
 
-        private async Task<string> TryPerformAutoSaveAsync(Guid userId, string playlistName, List<string> songs)
+        private async Task<string> TryPerformAutoSaveAsync(Guid userId, Guid sessionId, string playlistName, List<string> songs)
         {
             try
             {
@@ -184,17 +186,83 @@ namespace moodify_ai_app.Services
                     if (!string.IsNullOrEmpty(uri)) matchedUris.Add(uri);
                 }
 
-                if (matchedUris.Count > 0)
-                {
-                    var playlistId = await spotifyService.CreateFullPlaylistAsync(accessToken, playlistName, matchedUris);
-                    return $"https://open.spotify.com/playlist/{playlistId}";
-                }
+                if (matchedUris.Count == 0) return null;
+
+                return await SaveToSessionPlaylistAsync(userId, sessionId, playlistName, matchedUris, accessToken, spotifyService);
             }
             catch (Exception ex)
             {
                 NLog.LogManager.GetCurrentClassLogger().Error(ex, "Service-level auto-save failed");
             }
             return null;
+        }
+
+        // Core logic: create session playlist on first save, add tracks on subsequent saves
+        private async Task<string> SaveToSessionPlaylistAsync(Guid userId, Guid sessionId, string playlistName, List<string> matchedUris, string accessToken, SpotifyService spotifyService)
+        {
+            var existing = _chatRepository.GetSessionSpotifyPlaylist(sessionId);
+
+            string spotifyPlaylistId;
+            string spotifyUrl;
+
+            if (existing.HasValue)
+            {
+                // Session already has a playlist — just add the new tracks
+                spotifyPlaylistId = existing.Value.PlaylistId;
+                spotifyUrl        = existing.Value.PlaylistUrl ?? $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
+                await spotifyService.AddTracksToPlaylistAsync(accessToken, spotifyPlaylistId, matchedUris);
+            }
+            else
+            {
+                // First save for this session — create a new Spotify playlist
+                spotifyPlaylistId = await spotifyService.CreateFullPlaylistAsync(accessToken, playlistName, matchedUris);
+                spotifyUrl        = $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
+                _chatRepository.SetSessionSpotifyPlaylist(sessionId, spotifyPlaylistId, spotifyUrl, playlistName);
+            }
+
+            return spotifyUrl;
+        }
+
+        public async Task<string> SavePlaylistToSessionAsync(Guid userId, Guid draftId, string customName, List<string> matchedUris)
+        {
+            if (!_chatRepository.IsPlaylistOwnedByUser(draftId, userId))
+                throw new UnauthorizedAccessException("Bu çalma listesini kaydetmek için yetkiniz bulunmamaktadır.");
+
+            var draft = _chatRepository.GetPlaylistById(draftId);
+            if (draft == null)
+                throw new KeyNotFoundException("Taslak çalma listesi bulunamadı.");
+
+            if (draft.Value.Status == "Created")
+            {
+                var already = _chatRepository.GetSessionSpotifyPlaylist(draft.Value.SessionId);
+                if (already.HasValue)
+                    return already.Value.PlaylistUrl ?? $"https://open.spotify.com/playlist/{already.Value.PlaylistId}";
+            }
+
+            if (matchedUris == null || matchedUris.Count == 0)
+                throw new InvalidOperationException("Kaydedilecek eşleşmiş şarkı bulunamadı.");
+
+            var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
+            if (!spotifyStatus.IsConnected)
+                throw new InvalidOperationException("Spotify hesabınız bağlı değil. Lütfen önce profil ayarlarından Spotify hesabınızı bağlayın.");
+
+            var spotifyService = new SpotifyService();
+            var accessToken = await spotifyService.GetValidAccessTokenAsync(userId);
+            if (string.IsNullOrEmpty(accessToken))
+                throw new InvalidOperationException("Spotify erişim anahtarı yenilenemedi. Lütfen Spotify bağlantınızı tazeleyin.");
+
+            string playlistName = string.IsNullOrWhiteSpace(customName) ? draft.Value.ProposedName : customName;
+            string spotifyUrl = await SaveToSessionPlaylistAsync(userId, draft.Value.SessionId, playlistName, matchedUris, accessToken, spotifyService);
+
+            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
+            return spotifyUrl;
+        }
+
+        public List<moodify_ai_app.Repositories.PlaylistSummary> GetSessionPlaylists(Guid sessionId, Guid userId)
+        {
+            if (!_chatRepository.IsSessionOwnedByUser(sessionId, userId))
+                throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
+            return _chatRepository.GetSessionPlaylists(sessionId);
         }
 
         public List<ChatSession> GetUserSessions(Guid userId, int limit = 0)
@@ -224,10 +292,12 @@ namespace moodify_ai_app.Services
                 text = (string)m.Content,
                 isActionable = (bool)m.IsActionable,
                 hasAction = (Guid?)m.DraftId != null,
-                actionData = (Guid?)m.DraftId != null ? new { 
-                    draftId = m.DraftId, 
+                actionData = (Guid?)m.DraftId != null ? new {
+                    draftId = m.DraftId,
                     playlistName = m.PlaylistName,
-                    songs = m.Songs 
+                    songs = m.Songs,
+                    status = m.PlaylistStatus,
+                    spotifyUrl = m.PlaylistSpotifyUrl
                 } : null
             }).Cast<object>().ToList();
         }
@@ -267,9 +337,7 @@ namespace moodify_ai_app.Services
             {
                 var uri = await spotifyService.SearchTrackAsync(accessToken, songName);
                 if (!string.IsNullOrEmpty(uri))
-                {
                     matchedUris.Add(uri);
-                }
             }
 
             if (matchedUris.Count == 0)
@@ -277,12 +345,17 @@ namespace moodify_ai_app.Services
                 throw new InvalidOperationException("Spotify üzerinde eşleşen hiçbir şarkı bulunamadı.");
             }
 
-            // 5. Çalma listesini oluştur ve şarkıları ekle
-            string playlistId = await spotifyService.CreatePlaylistForUserAsync(userId, playlistDraft.Value.ProposedName, matchedUris);
-            string spotifyUrl = $"https://open.spotify.com/playlist/{playlistId}";
+            // 5. Session'ın ana playlist'ine ekle (varsa) veya yeni oluştur
+            string spotifyUrl = await SaveToSessionPlaylistAsync(
+                userId,
+                playlistDraft.Value.SessionId,
+                playlistDraft.Value.ProposedName,
+                matchedUris,
+                accessToken,
+                spotifyService);
 
-            // 6. Durumu Güncelle
-            _chatRepository.UpdatePlaylistStatus(draftId, "Created");
+            // 6. Durumu ve URL'yi Güncelle
+            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
 
             return spotifyUrl;
         }

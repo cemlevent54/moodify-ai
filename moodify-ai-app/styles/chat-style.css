@@ -259,6 +259,63 @@ body {
     transform: none;
 }
 
+.session-playlist-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: rgba(29, 185, 84, 0.1);
+    border: 1px solid rgba(29, 185, 84, 0.3);
+    border-radius: 8px;
+    color: #fff;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.session-playlist-badge .fab {
+    color: #1DB954;
+    font-size: 1rem;
+}
+
+.action-songs-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 8px;
+    margin: -4px 0 0;
+}
+
+.action-song-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.73rem;
+    color: #b3b3b3;
+    overflow: hidden;
+}
+
+.action-song-item .material-symbols-rounded {
+    font-size: 13px !important;
+    color: #555;
+    flex-shrink: 0;
+}
+
+.action-song-item span:last-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.action-songs-more {
+    font-size: 0.68rem;
+    color: #666;
+    padding-left: 19px;
+    font-style: italic;
+    margin-top: 1px;
+}
+
 .action-buttons-row {
     display: flex;
     gap: 10px;
@@ -371,23 +428,41 @@ body {
     background: var(--chat-bg);
 }
 
+/* Chat area topbar — always visible, holds title + panel toggle */
+.chat-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 16px;
+    min-height: 50px;
+    border-bottom: 1px solid #1a1a1a;
+    flex-shrink: 0;
+    background: #0d0d0d;
+    gap: 12px;
+}
+
+/* Session title — shown by JS when a session is active */
 .chat-title-bar {
     display: none;
+    flex: 1;
     align-items: center;
-    gap: 10px;
-    padding: 12px 24px;
-    border-bottom: 1px solid #282828;
-    background: rgba(18, 18, 18, 0.95);
-    backdrop-filter: blur(8px);
-    font-size: 0.95rem;
+    gap: 8px;
+    font-size: 0.9rem;
     font-weight: 600;
     color: var(--text-color);
-    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.chat-title-bar span#chat-title-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .chat-title-bar .material-symbols-rounded {
-    font-size: 20px;
+    font-size: 18px;
     color: #1db954;
+    flex-shrink: 0;
 }
 
 .chat-container {

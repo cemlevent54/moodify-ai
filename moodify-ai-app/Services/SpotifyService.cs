@@ -202,6 +202,33 @@ namespace moodify_ai_app.Services
             }
         }
 
+        public async Task<bool> AddTracksToPlaylistAsync(string accessToken, string playlistId, List<string> uris)
+        {
+            if (uris == null || uris.Count == 0) return true;
+            using (var client = new HttpClient())
+            {
+                client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+                var body = new { uris = uris };
+                var res = await client.PostAsync(
+                    $"https://api.spotify.com/v1/playlists/{playlistId}/tracks",
+                    new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json"));
+
+                if (!res.IsSuccessStatusCode)
+                {
+                    var err = await res.Content.ReadAsStringAsync();
+                    _logger.Error($"AddTracksToPlaylist failed for {playlistId}: {err}");
+                }
+                return res.IsSuccessStatusCode;
+            }
+        }
+
+        public async Task<bool> AddTracksToExistingPlaylistAsync(Guid userId, string playlistId, List<string> uris)
+        {
+            var accessToken = await GetValidAccessTokenAsync(userId);
+            if (string.IsNullOrEmpty(accessToken)) throw new Exception("Spotify connection required.");
+            return await AddTracksToPlaylistAsync(accessToken, playlistId, uris);
+        }
+
         public async Task<List<object>> MatchSongsAsync(Guid userId, List<string> songs)
         {
             var accessToken = await GetValidAccessTokenAsync(userId);

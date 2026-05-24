@@ -52,6 +52,14 @@ namespace moodify_ai_app.Controllers
                     {
                         await HandleGetMessages(context);
                     }
+                    else if (path.EndsWith("/api/chat/playlists"))
+                    {
+                        await HandleGetPlaylists(context);
+                    }
+                    else if (path.EndsWith("/api/chat/session-playlist"))
+                    {
+                        await HandleGetSessionPlaylist(context);
+                    }
                     else
                     {
                         WriteResponse(context, ApiResponse<object>.CreateError("Endpoint not found."));
@@ -105,6 +113,90 @@ namespace moodify_ai_app.Controllers
                     context.Response.StatusCode = 500;
                     WriteResponse(context, ApiResponse<object>.CreateError($"İşlem sırasında beklenmeyen bir hata oluştu. (Hata Kodu: {correlationId})"));
                 }
+            }
+        }
+
+        private async Task HandleGetSessionPlaylist(HttpContext context)
+        {
+            try
+            {
+                var authHelper = new AuthHelper(context);
+                var user = authHelper.GetCurrentUser();
+                if (user == null)
+                {
+                    context.Response.StatusCode = 401;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Kimlik doğrulama başarısız. Lütfen tekrar giriş yapın."));
+                    return;
+                }
+
+                string sessionIdStr = context.Request.QueryString["sessionId"];
+                if (!Guid.TryParse(sessionIdStr, out Guid sessionId))
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateError("Geçersiz sessionId."));
+                    return;
+                }
+
+                var chatService = new ChatService();
+                if (!chatService.IsSessionOwnedByUser(sessionId, user.UserId))
+                {
+                    context.Response.StatusCode = 403;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır."));
+                    return;
+                }
+
+                var playlist = new ChatRepository().GetSessionSpotifyPlaylist(sessionId);
+                if (playlist == null)
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateSuccess((object)null));
+                    return;
+                }
+
+                WriteResponse(context, ApiResponse<object>.CreateSuccess(new {
+                    spotifyPlaylistId  = playlist.Value.PlaylistId,
+                    spotifyPlaylistUrl = playlist.Value.PlaylistUrl,
+                    playlistName       = playlist.Value.PlaylistName
+                }));
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error getting session playlist");
+                WriteResponse(context, ApiResponse<object>.CreateError("Session playlist yüklenirken bir hata oluştu."));
+            }
+        }
+
+        private async Task HandleGetPlaylists(HttpContext context)
+        {
+            try
+            {
+                var authHelper = new AuthHelper(context);
+                var user = authHelper.GetCurrentUser();
+                if (user == null)
+                {
+                    context.Response.StatusCode = 401;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Kimlik doğrulama başarısız. Lütfen tekrar giriş yapın."));
+                    return;
+                }
+
+                string sessionIdStr = context.Request.QueryString["sessionId"];
+                if (!Guid.TryParse(sessionIdStr, out Guid sessionId))
+                {
+                    WriteResponse(context, ApiResponse<object>.CreateError("Geçersiz sessionId."));
+                    return;
+                }
+
+                var chatService = new ChatService();
+                var playlists = chatService.GetSessionPlaylists(sessionId, user.UserId);
+                WriteResponse(context, ApiResponse<object>.CreateSuccess(playlists));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                context.Response.StatusCode = 403;
+                WriteResponse(context, ApiResponse<object>.CreateError(ex.Message));
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error getting session playlists");
+                WriteResponse(context, ApiResponse<object>.CreateError("Playlistler yüklenirken bir hata oluştu."));
             }
         }
 
@@ -240,18 +332,18 @@ namespace moodify_ai_app.Controllers
                 context.Response.CacheControl = "no-cache";
 
                 var result = await chatService.ProcessStreamingChatAsync(
-                    user.UserId, 
-                    dto.SessionId, 
+                    user.UserId,
+                    dto.SessionId,
                     content,
                     async (chunk) => {
-                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { text = chunk, sessionId = dto.SessionId })}\n\n");
+                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { text = chunk })}\n\n");
                         context.Response.Flush();
                         await Task.CompletedTask;
                     }
                 );
 
-                // Final response
-                context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, text = result.FinalText, hasAction = result.FinalActionData != null, actionData = result.FinalActionData })}\n\n");
+                // Final response — include real sessionId so frontend can navigate
+                context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, text = result.FinalText, hasAction = result.FinalActionData != null, actionData = result.FinalActionData, sessionId = result.SessionId })}\n\n");
                 context.Response.Flush();
             }
             catch (Exception ex)

@@ -58,6 +58,10 @@ namespace moodify_ai_app
             routes.Add(new Route("api/chat/sessions", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
             // GET /api/chat/messages
             routes.Add(new Route("api/chat/messages", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
+            // GET /api/chat/playlists
+            routes.Add(new Route("api/chat/playlists", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
+            // GET /api/chat/session-playlist
+            routes.Add(new Route("api/chat/session-playlist", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
             // POST /api/chat/execute-action
             routes.Add(new Route("api/chat/execute-action", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
 
