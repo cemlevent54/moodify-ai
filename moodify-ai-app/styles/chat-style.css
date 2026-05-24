@@ -534,3 +534,95 @@ body {
 .typing-controls span:hover {
     color: var(--text-color);
 }
+
+/* Snackbar Notification System */
+.snackbar-container {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 380px;
+    width: calc(100% - 40px);
+}
+
+.snackbar-toast {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 20px;
+    border-radius: 8px;
+    background: #282828;
+    color: #ffffff;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    border: 1px solid #3e3e3e;
+    font-size: 0.9rem;
+    font-weight: 500;
+    pointer-events: auto;
+}
+
+.snackbar-toast.success {
+    border-left: 4px solid #1db954;
+}
+.snackbar-toast.success .snackbar-icon {
+    color: #1db954;
+}
+
+.snackbar-toast.error {
+    border-left: 4px solid #e91429;
+}
+.snackbar-toast.error .snackbar-icon {
+    color: #e91429;
+}
+
+.snackbar-toast.warning {
+    border-left: 4px solid #ffa000;
+}
+.snackbar-toast.warning .snackbar-icon {
+    color: #ffa000;
+}
+
+.snackbar-icon {
+    font-family: 'Material Symbols Rounded', sans-serif !important;
+    font-size: 20px;
+    flex-shrink: 0;
+}
+
+.snackbar-text {
+    flex-grow: 1;
+    line-height: 1.4;
+}
+
+/* Animations for snackbar */
+@keyframes toastSlideIn {
+    from {
+        transform: translateY(-20px);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+@keyframes toastSlideOut {
+    from {
+        transform: translateY(0);
+        opacity: 1;
+    }
+    to {
+        transform: translateY(-10px);
+        opacity: 0;
+    }
+}
+
+.snackbar-toast.fade-in {
+    animation: toastSlideIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.snackbar-toast.fade-out {
+    animation: toastSlideOut 0.3s cubic-bezier(0.6, -0.28, 0.735, 0.045) forwards;
+}
+

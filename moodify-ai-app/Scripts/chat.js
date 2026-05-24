@@ -20,6 +20,43 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function showSnackbar(message, type = "success") {
+        let container = document.querySelector(".snackbar-container");
+        if (!container) {
+            container = document.createElement("div");
+            container.className = "snackbar-container";
+            document.body.appendChild(container);
+        }
+
+        const toast = document.createElement("div");
+        toast.className = `snackbar-toast ${type} fade-in`;
+        
+        let icon = "info";
+        if (type === "success") icon = "check_circle";
+        else if (type === "error") icon = "error";
+        else if (type === "warning") icon = "warning";
+
+        toast.innerHTML = `
+            <span class="material-symbols-rounded snackbar-icon">${icon}</span>
+            <span class="snackbar-text">${message}</span>
+        `;
+
+        container.appendChild(toast);
+
+        // Auto remove
+        setTimeout(() => {
+            toast.classList.remove("fade-in");
+            toast.classList.add("fade-out");
+            toast.addEventListener("animationend", () => {
+                toast.remove();
+                if (container.children.length === 0) {
+                    container.remove();
+                }
+            });
+        }, 4000);
+    }
+
+
     if (!authData?.accessToken || isTokenExpired(authData.accessToken)) {
         localStorage.removeItem("moodify_auth");
         globalThis.location.href = "/login";
@@ -101,12 +138,17 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             const result = await response.json();
             console.log("Sessions API Result:", result);
-            
+
             // Handle both PascalCase and camelCase for safety
             const success = result.success === undefined ? result.Success : result.success;
             const data = result.data === undefined ? result.Data : result.data;
 
-            if (success && data) {
+            if (success) {
+                console.log(`Sessions count (raw):`, data ? data.length : 0, data);
+                if (!data || data.length === 0) {
+                    sidebarChatList.innerHTML = `<li class="no-sessions">Henüz geçmişiniz yok.</li>`;
+                    return;
+                }
                 console.log(`Found ${data.length} sessions.`);
                 sidebarChatList.innerHTML = "";
                 data.forEach(session => {
@@ -268,9 +310,14 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             const matchedData = await response.json();
 
-            if (matchedData.success) {
+            // API dönen yapının camelCase veya PascalCase olabilme ihtimaline karşı normalize edelim
+            const success = matchedData.success === undefined ? matchedData.Success : matchedData.success;
+            const data = matchedData.data === undefined ? matchedData.Data : matchedData.data;
+            const results = matchedData.results || matchedData.Results || (data && (data.results || data.Results)) || [];
+
+            if (success) {
                 songListContainer.innerHTML = "";
-                matchedData.results.forEach(song => {
+                results.forEach(song => {
                     const item = document.createElement("div");
                     item.className = "song-preview-item";
                     item.innerHTML = `
@@ -288,40 +335,55 @@ document.addEventListener('DOMContentLoaded', () => {
                     finalSaveBtn.disabled = true;
                     finalSaveBtn.innerHTML = '<div class="spinner"></div> Oluşturuluyor...';
                     
-                    const saveRes = await fetch('/api/spotify/save-playlist', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            draftId: actionData.draftId || actionData.DraftId,
-                            customName: newName,
-                            matchedUris: matchedData.results.filter(r => r.found).map(r => r.uri)
-                        })
-                    });
-                    const saveResult = await saveRes.json();
-                    
-                    if (saveResult.success) {
-                        const playlistId = saveResult.data.spotifyUrl.split('/').pop();
-                        cardContainer.innerHTML = `
-                            <div style="text-align: center; padding: 10px;" class="fade-in">
-                                <i class="fas fa-check-circle" style="color: #1DB954; font-size: 1.5rem; margin-bottom: 10px;"></i>
-                                <p style="font-size: 0.9rem; margin-bottom: 10px;">Liste Başarıyla Oluşturuldu!</p>
-                                <iframe style="border-radius:12px" 
-                                    src="https://open.spotify.com/embed/playlist/${playlistId}?utm_source=generator&theme=0" 
-                                    width="100%" height="152" frameBorder="0" allowfullscreen="" 
-                                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" 
-                                    loading="lazy">
-                                </iframe>
-                                <div style="display: flex; flex-direction: column; gap: 8px;">
-                                    <a href="${saveResult.data.spotifyUrl}" target="_blank" class="btn-action primary" style="width: 100%; text-decoration: none; text-align: center;">
-                                        <i class="fab fa-spotify"></i> Playlisti Görüntüle
-                                    </a>
-                                    <button class="btn-action secondary continue-chat-btn" style="width: 100%;">Sohbete Devam Et</button>
+                    try {
+                        const saveRes = await fetch('/api/spotify/save-playlist', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                    draftId: actionData.draftId || actionData.DraftId,
+                                    customName: newName,
+                                    matchedUris: results.filter(r => r.found).map(r => r.uri)
+                                })
+                        });
+                        const saveResult = await saveRes.json();
+                        const saveSuccess = saveResult.success === undefined ? saveResult.Success : saveResult.success;
+                        const saveData = saveResult.data === undefined ? saveResult.Data : saveResult.data;
+                        
+                        if (saveSuccess) {
+                            const spotifyUrl = saveData && saveData.spotifyUrl ? saveData.spotifyUrl : "";
+                            const playlistId = spotifyUrl.split('/').pop() || "";
+                            
+                            const successMsg = saveResult.message || saveResult.Message || "Çalma listeniz başarıyla oluşturuldu!";
+                            showSnackbar(successMsg, "success");
+
+                            cardContainer.innerHTML = `
+                                <div style="text-align: center; padding: 10px;" class="fade-in">
+                                    <i class="fas fa-check-circle" style="color: #1DB954; font-size: 1.5rem; margin-bottom: 10px;"></i>
+                                    <p style="font-size: 0.9rem; margin-bottom: 10px;">Liste Başarıyla Oluşturuldu!</p>
+                                    <iframe style="border-radius:12px" 
+                                        src="https://open.spotify.com/embed/playlist/${playlistId}?utm_source=generator&theme=0" 
+                                        width="100%" height="152" frameBorder="0" allowfullscreen="" 
+                                        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" 
+                                        loading="lazy">
+                                    </iframe>
+                                    <div style="display: flex; flex-direction: column; gap: 8px;">
+                                        <a href="${spotifyUrl}" target="_blank" class="btn-action primary" style="width: 100%; text-decoration: none; text-align: center;">
+                                            <i class="fab fa-spotify"></i> Playlisti Görüntüle
+                                        </a>
+                                        <button class="btn-action secondary continue-chat-btn" style="width: 100%;">Sohbete Devam Et</button>
+                                    </div>
                                 </div>
-                            </div>
-                        `;
-                        cardContainer.querySelector(".continue-chat-btn").onclick = () => cardContainer.remove();
-                    } else {
-                        alert("Hata: " + (saveResult.message || "Liste oluşturulamadı."));
+                            `;
+                            cardContainer.querySelector(".continue-chat-btn").onclick = () => cardContainer.remove();
+                        } else {
+                            const saveMsg = saveResult.message || saveResult.Message || (saveData && (saveData.message || saveData.Message)) || "Liste oluşturulamadı.";
+                            showSnackbar(saveMsg, "error");
+                            finalSaveBtn.disabled = false;
+                            finalSaveBtn.innerHTML = '<i class="fab fa-spotify"></i> Tekrar Dene';
+                        }
+                    } catch (err) {
+                        console.error("Error creating playlist:", err);
+                        showSnackbar("Çalma listesi oluşturulurken bir hata oluştu. Lütfen tekrar deneyiniz.", "error");
                         finalSaveBtn.disabled = false;
                         finalSaveBtn.innerHTML = '<i class="fab fa-spotify"></i> Tekrar Dene';
                     }
@@ -342,9 +404,15 @@ document.addEventListener('DOMContentLoaded', () => {
                         finalSaveBtn.click();
                     }, 1500); 
                 }
+            } else {
+                // Show error message from API (handle PascalCase/camelCase)
+                const errMsg = matchedData.message || matchedData.Message || (data && (data.message || data.Message)) || 'Şarkı eşleştirme başarısız oldu.';
+                songListContainer.innerHTML = `<p style="color: #ff4d4d; font-size: 0.8rem; text-align: center;">${errMsg}</p>`;
+                finalSaveBtn.disabled = true;
+                return;
             }
         } catch (error) {
-            _logger.error("Error in preparePlaylistCard matching", error);
+            console.error("Error in preparePlaylistCard matching", error);
             songListContainer.innerHTML = `<p style="color: #ff4d4d; font-size: 0.8rem; text-align: center;">Eşleştirme sırasında hata oluştu.</p>`;
         }
     }
@@ -397,76 +465,15 @@ document.addEventListener('DOMContentLoaded', () => {
             // Handle Stream
             const reader = response.body.getReader();
             await processStream(reader, typingDiv, isNewChat);
-        } catch (error) {
-            if (typingDiv) typingDiv.remove();
-            console.error("Chat Error:", error);
-            const errorDiv = renderMessage("assistant", "Bağlantı sırasında bir hata oluştu.");
-            chatContainer.appendChild(errorDiv);
-        } finally {
-            // Re-enable input and button
-            chatInput.disabled = false;
-            sendButton.disabled = false;
-            sendButton.style.opacity = "1";
-            sendButton.style.cursor = "pointer";
-            chatInput.focus();
-        }
+
+    } catch (error) {
+        console.error('Error sending chat:', error);
+        if (typingDiv && typingDiv.parentElement) try { typingDiv.remove(); } catch (e) {}
+        chatInput.disabled = false;
+        sendButton.disabled = false;
+        sendButton.style.opacity = "";
+        sendButton.style.cursor = "";
     }
-
-    function showTypingAnimation() {
-        const html = `<div class="chat-content">
-                        <div class="chat-details">
-                            <img src="/Content/images/ai-avatar.png" alt="ai" onerror="this.src='https://ui-avatars.com/api/?name=AI&background=282828&color=fff'">
-                            <div class="typing-animation">
-                                <div class="typing-dot"></div>
-                                <div class="typing-dot"></div>
-                                <div class="typing-dot"></div>
-                            </div>
-                        </div>
-                    </div>`;
-        const incomingChatDiv = createChatElement(html, "incoming");
-        chatContainer.appendChild(incomingChatDiv);
-        chatContainer.scrollTo(0, chatContainer.scrollHeight);
-        return incomingChatDiv;
-    }
-
-    // Expose to global for onclick
-    globalThis.executeSpotifyAction = async (draftId, btn) => {
-        btn.disabled = true;
-        const originalContent = btn.innerHTML;
-        btn.innerHTML = `<div class="spinner"></div> Oluşturuluyor...`;
-
-        try {
-            const response = await fetch('/api/chat/execute-action', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    userId: authData.userId,
-                    draftId: draftId
-                })
-            });
-
-            const result = await response.json();
-            if (result.success) {
-                // Success: Show Spotify Embed
-                const playlistId = result.data.spotifyUrl.split('/').pop();
-                const parent = btn.parentElement;
-                parent.innerHTML = `
-                    <iframe style="border-radius:12px" 
-                        src="https://open.spotify.com/embed/playlist/${playlistId}?utm_source=generator&theme=0" 
-                        width="100%" height="152" frameBorder="0" allowfullscreen="" 
-                        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" 
-                        loading="lazy">
-                    </iframe>`;
-            } else {
-                alert("Hata: " + result.message);
-                btn.disabled = false;
-                btn.innerHTML = originalContent;
-            }
-        } catch (error) {
-            console.error("Action Error:", error);
-            btn.disabled = false;
-            btn.innerHTML = originalContent;
-        }
     };
 
     async function loadChatByUrl() {
