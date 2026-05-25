@@ -59,21 +59,22 @@
 
 ### 0.2 Ortam Değişkenleri (`.env`)
 
-- [ ] `.env.example` dosyasını güncelle; aşağıdaki yeni keyleri ekle (değer YOK, sadece şablon):
-  - `SPOTIFY_PLAYBACK_SCOPES` (örn: `streaming user-read-email user-read-private user-modify-playback-state`)
+- [x] `.env.example` dosyasını güncelle; aşağıdaki yeni keyleri ekle (değer YOK, sadece şablon):
+  - `SPOTIFY_PLAYBACK_SCOPES` (örn: `streaming user-read-email user-read-private user-modify-playback-state ugc-image-upload`)
   - `COVER_ART_FONT_FAMILY` (varsayılan `Segoe UI`)
-- [ ] [docs/install.md](../docs/install.md) içine bu yeni env değişkenleri ile ilgili kısa açıklama satırı ekle.
+  - _Not: `moodify-ai-app/.env.example` sıfırdan oluşturuldu; mevcut tüm keyler (DATABASE_URL, JWT_*, GEMINI/OPENROUTER, SPOTIFY_*) + 2 yeni key dahil._
+- [x] [docs/install.md](../docs/install.md) içine bu yeni env değişkenleri ile ilgili kısa açıklama satırı ekle. _(Tüm env bloğu modern şekilde yenilendi + v2.0 callout eklendi)_
 
 ### 0.3 Dokümantasyon İskeleti
 
-- [ ] `docs/architecture.md` (yeni) — Aşama 1-2-3'te değişen mimari diyagramı.
-- [ ] `docs/api.md` (yeni) — Yeni endpoint'lerin OpenAPI benzeri açıklamaları.
-- [ ] `docs/release-notes-v2.md` (yeni) — Sürüm notlarını biriktirmek için.
+- [x] [docs/architecture.md](architecture.md) (yeni) — Aşama 1-2-3'te değişen mimari diyagramı. _(iskelet eklendi, her aşama PR'ında detay dolacak)_
+- [x] [docs/api.md](api.md) (yeni) — Yeni endpoint'lerin OpenAPI benzeri açıklamaları. _(5 yeni endpoint + güncellenen status response dokümante edildi)_
+- [x] [docs/release-notes-v2.md](release-notes-v2.md) (yeni) — Sürüm notlarını biriktirmek için. _(re-authorize uyarısı, operatör adımları, aşama günlüğü)_
 
 ### 0.4 Spotify App Konsolu Konfigürasyonu
 
-- [ ] [developer.spotify.com](https://developer.spotify.com) içinde app scope'larına `streaming`, `user-modify-playback-state`, `ugc-image-upload` ekle (kapak yükleme için kritik).
-- [ ] Yeni scope'lar sonrası tüm kullanıcıların re-authorize olması gerektiğini release notuna ekle.
+- [ ] ⚠️ **MANUEL ADIM (kullanıcı tarafından yapılacak)** — [developer.spotify.com](https://developer.spotify.com) içinde app scope'larına `streaming`, `user-modify-playback-state`, `user-read-playback-state`, `ugc-image-upload` ekle. Tam adımlar: [docs/release-notes-v2.md § Yönetici Adımları](release-notes-v2.md#1-spotify-developer-dashboard-güncellemesi-aşama-04)
+- [x] Yeni scope'lar sonrası tüm kullanıcıların re-authorize olması gerektiğini release notuna ekle. _([docs/release-notes-v2.md § Kritik Kullanıcı Aksiyonları](release-notes-v2.md#-yükseltme-öncesi--kritik-kullanıcı-aksiyonları))_
 
 ---
 

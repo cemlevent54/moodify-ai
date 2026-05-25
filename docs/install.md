@@ -24,20 +24,28 @@ Visual Studio içerisinde:
 - Eksik paketleri geri yüklemek için **Restore** butonuna tıklayın.
 
 ### 4. Çevre Değişkenlerini Ayarlayın (.env)
-`moodify-ai-app` dizini içerisinde `.env` isimli bir dosya oluşturun ve aşağıdaki değerleri kendi sisteminize göre düzenleyin:
+`moodify-ai-app` dizini içerisinde tam env şablonu olarak [.env.example](../moodify-ai-app/.env.example) bulunur. Bu dosyayı kopyalayıp `.env` olarak yeniden adlandırın ve değerleri doldurun:
 
-```env
-# Veritabanı Bağlantısı
-DB_CONNECTION_STRING=
-SUPABASE_URL=
-SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
-
-# JWT Güvenlik Ayarları
-JWT_SECRET_KEY=
-JWT_ISSUER=
-JWT_AUDIENCE=
+```bash
+cp moodify-ai-app/.env.example moodify-ai-app/.env
 ```
+
+Doldurulması gereken anahtarlar (özet):
+
+| Anahtar | Açıklama |
+|---------|----------|
+| `DATABASE_URL` | PostgreSQL bağlantı URL'i (`postgres://...` veya `postgresql://...`) |
+| `JWT_SECRET_KEY` | HS256 imzalama anahtarı (≥32 karakter) |
+| `JWT_ISSUER`, `JWT_AUDIENCE` | Token issuer/audience claim'leri |
+| `GEMINI_API_KEY` | Google Gemini API anahtarı (birincil AI sağlayıcı) |
+| `OPENROUTER_API_KEY` | OpenRouter API anahtarı (AI yedek sağlayıcı) |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Spotify Developer Dashboard uygulama bilgileri |
+| `SPOTIFY_REDIRECT_URI` | Spotify OAuth callback URI'si (Dashboard ile bire bir aynı) |
+
+> 🆕 **v2.0 (Premium Upgrade) ile eklenenler:**
+>
+> - **`SPOTIFY_PLAYBACK_SCOPES`** — Web Playback SDK ve özel kapak görseli yüklemek için gereken Spotify scope listesi. Varsayılan: `streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state ugc-image-upload playlist-modify-public playlist-modify-private`. Spotify Dashboard'ta uygulamanın scope ayarlarıyla **birebir uyuşmalı**, aksi halde OAuth `invalid_scope` hatası verir.
+> - **`COVER_ART_FONT_FAMILY`** — `SpotifyService.GenerateAbstractCoverImage` (GDI+) playlist kapak görselinde kullandığı yazı tipi. Varsayılan: `Segoe UI`. Linux ortamına geçilirse font dosyasının deploy paketine dahil edilmesi gerekir.
 
 
 ### 6. Projeyi Çalıştırın
