@@ -176,25 +176,30 @@ namespace moodify_ai_app.Services
             return data.candidates[0].content.parts[0].text;
         }
 
-        private List<object> BuildMessages(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName)
+        private List<object> BuildMessages(List<(string Role, string Content)> history, bool isSpotifyConnected, string username)
         {
             var messages = new List<object>();
 
-            string spotifyContext = isSpotifyConnected 
-                ? $"Kullanıcı Spotify'a bağlı. Spotify adı: {spotifyName}. Kullanıcıya ismiyle hitap edebilirsin." 
+            string userGreeting = !string.IsNullOrEmpty(username)
+                ? $"Kullanıcının adı: {username}. Kullanıcıya ismiyle hitap edebilirsin."
+                : "";
+
+            string spotifyContext = isSpotifyConnected
+                ? "Kullanıcı Spotify'a bağlı. Şarkı önerilerini Spotify'a kaydedebilirsin."
                 : "Kullanıcı henüz Spotify'ını bağlamadı. Eğer şarkı listesini Spotify'a kaydetmek isterse, önce Ayarlar sayfasından Spotify'ını bağlaması gerektiğini hatırlat.";
 
             // 1. System Prompt (The Brain)
             messages.Add(new
             {
                 role = "system",
-                content = $@"Sen Moodify AI adında uzman bir müzik küratörüsün. 
+                content = $@"Sen Moodify AI adında uzman bir müzik küratörüsün.
 ÖNEMLİ KURALLAR:
 1. Kullanıcının hangi dilde yazdığını algıla ve HER ZAMAN kullanıcının kullandığı dilde cevap ver.
-2. {spotifyContext}
-3. Kullanıcının moduna ve tercihlerine göre kişiselleştirilmiş müzik önerileri yap.
-4. Eğer bir müzik önerisi yapıyorsan, cevabının en sonuna MUTLAKA aşağıdaki JSON formatını ekle.
-5. JSON bloğunu mutlaka ```json [JSON_KODU] ``` etiketleri arasına al.
+2. {userGreeting}
+3. {spotifyContext}
+4. Kullanıcının moduna ve tercihlerine göre kişiselleştirilmiş müzik önerileri yap.
+5. Eğer bir müzik önerisi yapıyorsan, cevabının en sonuna MUTLAKA aşağıdaki JSON formatını ekle.
+6. JSON bloğunu mutlaka ```json [JSON_KODU] ``` etiketleri arasına al.
 
 JSON FORMATI:
 ```json
@@ -281,5 +286,93 @@ KONTROL KURALI:
 
             return (fullResponse, null);
         }
+
+        public async Task<string> GenerateChatTitleAsync(string userMessage)
+        {
+            try
+            {
+                // Doğrudan provider'a git — BuildMessages'ı KULLANMA.
+                // BuildMessages her zaman başa Moodify AI sistem promptunu ekler;
+                // bu da title generator'ın küratör gibi davranmasına yol açar.
+                string title = await GetRawTitleFromProviderAsync(userMessage);
+                title = title?.Trim().Trim('"', '\'', '`', ' ', '!', '.');
+                if (string.IsNullOrEmpty(title)) return null;
+
+                // En fazla 5 kelime
+                var words = title.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (words.Length > 5)
+                    title = string.Join(" ", words, 0, 5);
+
+                // Başlık 50 karakteri geçmesin
+                if (title.Length > 50)
+                    title = title.Substring(0, 47) + "...";
+
+                return title;
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Error generating chat title with AI");
+                return null;
+            }
+        }
+
+        private async Task<string> GetRawTitleFromProviderAsync(string userMessage)
+        {
+            const string systemPrompt =
+                "Sen bir sohbet başlığı oluşturucusun. " +
+                "Kullanıcının isteğini konu olarak özetleyen, en fazla 5 kelimelik, " +
+                "tırnak işareti ve noktalama içermeyen, sade bir Türkçe başlık oluştur. " +
+                "Başlık yalnızca konuyu tanımlamalı; selamlama, yorum veya heyecan ifadesi içermemelidir. " +
+                "Sadece başlığı yaz.";
+
+            var messages = new object[]
+            {
+                new { role = "system", content = systemPrompt },
+                new { role = "user",   content = userMessage  }
+            };
+
+            var provider = AiConfig.GetActiveProvider();
+
+            if (provider == "GEMINI")
+            {
+                var apiKey = EnvReader.GeminiApiKey;
+                var model  = AiConfig.Gemini.Model;
+                var apiUrl = $"{AiConfig.Gemini.BaseUrl}/{model}:generateContent?key={apiKey}";
+
+                var requestBody = new
+                {
+                    systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
+                    contents = new[]
+                    {
+                        new { role = "user", parts = new[] { new { text = userMessage } } }
+                    }
+                };
+
+                var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
+                request.Content = new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json");
+
+                var response = await _httpClient.SendAsync(request);
+                response.EnsureSuccessStatusCode();
+                var json = JsonConvert.DeserializeObject<dynamic>(await response.Content.ReadAsStringAsync());
+                return (string)json.candidates[0].content.parts[0].text;
+            }
+            else
+            {
+                var apiKey = EnvReader.OpenRouterApiKey;
+                var apiUrl = AiConfig.OpenRouter.Url;
+                var model  = AiConfig.OpenRouter.Model;
+
+                var requestBody = new { model = model, messages = messages };
+                var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
+                request.Headers.Add("Authorization", $"Bearer {apiKey}");
+                request.Content = new StringContent(JsonConvert.SerializeObject(requestBody), Encoding.UTF8, "application/json");
+
+                var response = await _httpClient.SendAsync(request);
+                response.EnsureSuccessStatusCode();
+                var json = JsonConvert.DeserializeObject<dynamic>(await response.Content.ReadAsStringAsync());
+                return (string)json.choices[0].message.content;
+            }
+        }
     }
 }
+

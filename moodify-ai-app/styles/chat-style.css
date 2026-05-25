@@ -117,6 +117,44 @@ body {
     background: #2a2a2a;
 }
 
+.load-more-btn {
+    width: 100%;
+    margin-top: 6px;
+    padding: 8px 12px;
+    background: transparent;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    color: var(--icon-color);
+    font-size: 0.8rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background 0.2s, color 0.2s;
+}
+
+.load-more-btn:hover:not(:disabled) {
+    background: #2a2a2a;
+    color: var(--text-color);
+}
+
+.load-more-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.7;
+}
+
+.sessions-loading-spinner {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border: 2px solid rgba(255,255,255,0.2);
+    border-top-color: #1db954;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    flex-shrink: 0;
+}
+
 /* Sidebar Footer & Logout */
 .sidebar-footer {
     padding-top: 15px;
@@ -219,6 +257,63 @@ body {
     background: #555;
     cursor: not-allowed;
     transform: none;
+}
+
+.session-playlist-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: rgba(29, 185, 84, 0.1);
+    border: 1px solid rgba(29, 185, 84, 0.3);
+    border-radius: 8px;
+    color: #fff;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.session-playlist-badge .fab {
+    color: #1DB954;
+    font-size: 1rem;
+}
+
+.action-songs-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 8px;
+    margin: -4px 0 0;
+}
+
+.action-song-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.73rem;
+    color: #b3b3b3;
+    overflow: hidden;
+}
+
+.action-song-item .material-symbols-rounded {
+    font-size: 13px !important;
+    color: #555;
+    flex-shrink: 0;
+}
+
+.action-song-item span:last-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.action-songs-more {
+    font-size: 0.68rem;
+    color: #666;
+    padding-left: 19px;
+    font-style: italic;
+    margin-top: 1px;
 }
 
 .action-buttons-row {
@@ -333,6 +428,43 @@ body {
     background: var(--chat-bg);
 }
 
+/* Chat area topbar — always visible, holds title + panel toggle */
+.chat-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 16px;
+    min-height: 50px;
+    border-bottom: 1px solid #1a1a1a;
+    flex-shrink: 0;
+    background: #0d0d0d;
+    gap: 12px;
+}
+
+/* Session title — shown by JS when a session is active */
+.chat-title-bar {
+    display: none;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-color);
+    overflow: hidden;
+}
+
+.chat-title-bar span#chat-title-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chat-title-bar .material-symbols-rounded {
+    font-size: 18px;
+    color: #1db954;
+    flex-shrink: 0;
+}
+
 .chat-container {
     flex: 1;
     overflow-y: auto;
@@ -374,10 +506,10 @@ body {
 .chat-container .chat.outgoing .chat-details {
     flex-direction: row-reverse;
 }
-.chat-container .chat.outgoing .chat-details p {
+.chat-container .chat.outgoing .chat-details .message-text {
     background: var(--bubble-user-bg);
     color: var(--bubble-user-text);
-    border-radius: 18px 18px 18px 18px; /* Adjusted for right-side avatar */
+    border-radius: 18px 18px 18px 18px;
     border-bottom-right-radius: 0;
     padding: 12px 18px;
 }
@@ -393,7 +525,7 @@ body {
 .chat-container .chat.incoming .chat-content {
     flex-direction: row;
 }
-.chat-container .chat.incoming .chat-details p {
+.chat-container .chat.incoming .chat-details .message-text {
     background: var(--bubble-ai-bg);
     color: var(--bubble-ai-text);
     border-radius: 18px 18px 18px 0px;
@@ -429,12 +561,40 @@ body {
     border-radius: 50%;
 }
 
-.chat .chat-details p {
+.chat .chat-details .message-text {
     font-size: 1rem;
     line-height: 1.5;
     word-break: break-word;
-    white-space: pre-wrap;
 }
+
+.chat .chat-details .message-text strong {
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.chat .chat-details .message-text em {
+    font-style: italic;
+    color: #e0e0e0;
+}
+
+.chat .chat-details .message-text code {
+    font-family: 'Courier New', Courier, monospace;
+    background: rgba(255, 255, 255, 0.1);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.9em;
+}
+
+.chat .chat-details .message-text ol {
+    padding-left: 22px;
+    margin: 6px 0;
+}
+
+.chat .chat-details .message-text li {
+    margin-bottom: 6px;
+    line-height: 1.6;
+}
+
 
 /* Typing Animation */
 .typing-animation {
@@ -534,3 +694,95 @@ body {
 .typing-controls span:hover {
     color: var(--text-color);
 }
+
+/* Snackbar Notification System */
+.snackbar-container {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 380px;
+    width: calc(100% - 40px);
+}
+
+.snackbar-toast {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 20px;
+    border-radius: 8px;
+    background: #282828;
+    color: #ffffff;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    border: 1px solid #3e3e3e;
+    font-size: 0.9rem;
+    font-weight: 500;
+    pointer-events: auto;
+}
+
+.snackbar-toast.success {
+    border-left: 4px solid #1db954;
+}
+.snackbar-toast.success .snackbar-icon {
+    color: #1db954;
+}
+
+.snackbar-toast.error {
+    border-left: 4px solid #e91429;
+}
+.snackbar-toast.error .snackbar-icon {
+    color: #e91429;
+}
+
+.snackbar-toast.warning {
+    border-left: 4px solid #ffa000;
+}
+.snackbar-toast.warning .snackbar-icon {
+    color: #ffa000;
+}
+
+.snackbar-icon {
+    font-family: 'Material Symbols Rounded', sans-serif !important;
+    font-size: 20px;
+    flex-shrink: 0;
+}
+
+.snackbar-text {
+    flex-grow: 1;
+    line-height: 1.4;
+}
+
+/* Animations for snackbar */
+@keyframes toastSlideIn {
+    from {
+        transform: translateY(-20px);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+@keyframes toastSlideOut {
+    from {
+        transform: translateY(0);
+        opacity: 1;
+    }
+    to {
+        transform: translateY(-10px);
+        opacity: 0;
+    }
+}
+
+.snackbar-toast.fade-in {
+    animation: toastSlideIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.snackbar-toast.fade-out {
+    animation: toastSlideOut 0.3s cubic-bezier(0.6, -0.28, 0.735, 0.045) forwards;
+}
+

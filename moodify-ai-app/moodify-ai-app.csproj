@@ -17,7 +17,6 @@
     <TargetFrameworkVersion>v4.8.1</TargetFrameworkVersion>
     <UseIISExpress>true</UseIISExpress>
     <Use64BitIISExpress />
-    <IISExpressSSLPort>44363</IISExpressSSLPort>
     <IISExpressAnonymousAuthentication />
     <IISExpressWindowsAuthentication />
     <IISExpressUseClassicPipelineMode />
@@ -258,10 +257,13 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="styles\chat-style.css" />
+    <Content Include="styles\playlist-panel.css" />
     <Content Include="Scripts\chat.js" />
+    <Content Include="Scripts\playlist-panel.js" />
     <Content Include="Pages\Chat.aspx" />
     <Content Include="Components\Sidebar.ascx" />
     <Content Include="Components\ChatArea.ascx" />
+    <Content Include="Components\PlaylistPanel.ascx" />
     <Content Include="Pages\Settings.aspx" />
   </ItemGroup>
   <ItemGroup>
@@ -374,6 +376,10 @@
       <DependentUpon>ChatArea.ascx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
     </Compile>
+    <Compile Include="Components\PlaylistPanel.ascx.cs">
+      <DependentUpon>PlaylistPanel.ascx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
   </ItemGroup>
   <ItemGroup>
     <Folder Include="App_Data\" />
@@ -411,7 +417,7 @@
           <AutoAssignPort>False</AutoAssignPort>
           <DevelopmentServerPort>44363</DevelopmentServerPort>
           <DevelopmentServerVPath>/</DevelopmentServerVPath>
-          <IISUrl>https://127.0.0.1:44363/</IISUrl>
+          <IISUrl>http://127.0.0.1:44363/</IISUrl>
           <NTLMAuthentication>False</NTLMAuthentication>
           <UseCustomServer>False</UseCustomServer>
           <CustomServerUrl>

@@ -15,19 +15,32 @@ namespace moodify_ai_app.Repositories
         public DateTime CreatedAt { get; set; }
     }
 
+    public class PlaylistSummary
+    {
+        public Guid PlaylistId { get; set; }
+        public string ProposedName { get; set; }
+        public string Status { get; set; }
+        public List<string> Songs { get; set; }
+        public string SpotifyUrl { get; set; }
+        public DateTime CreatedAt { get; set; }
+    }
+
     public class ChatRepository
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
 
-        public List<ChatSession> GetUserSessions(Guid userId)
+        public List<ChatSession> GetUserSessions(Guid userId, int limit = 0)
         {
             var sessions = new List<ChatSession>();
             using (var conn = DbConnectionHelper.GetConnection())
             {
                 conn.Open();
-                using (var cmd = new NpgsqlCommand("SELECT session_id, user_id, title, created_at FROM chat_sessions WHERE user_id = @userId ORDER BY created_at DESC", conn))
+                string sql = "SELECT session_id, user_id, title, created_at FROM chat_sessions WHERE user_id = @userId ORDER BY created_at DESC";
+                if (limit > 0) sql += " LIMIT @limit";
+                using (var cmd = new NpgsqlCommand(sql, conn))
                 {
                     cmd.Parameters.AddWithValue("userId", userId);
+                    if (limit > 0) cmd.Parameters.AddWithValue("limit", limit);
                     using (var reader = cmd.ExecuteReader())
                     {
                         while (reader.Read())
@@ -99,11 +112,13 @@ namespace moodify_ai_app.Repositories
             {
                 connection = DbConnectionHelper.OpenConnection();
                 string query = @"
-                    SELECT m.sender_type, m.content, m.is_actionable, m.action_data, p.playlist_id as draft_id, p.proposed_name, p.raw_songs_data
+                    SELECT m.sender_type, m.content, m.is_actionable, m.action_data,
+                           p.playlist_id as draft_id, p.proposed_name, p.raw_songs_data,
+                           p.status, p.spotify_playlist_url
                     FROM messages m
                     LEFT JOIN playlists p ON m.message_id = p.trigger_message_id
-                    WHERE m.session_id = @sid 
-                    ORDER BY m.sent_at ASC 
+                    WHERE m.session_id = @sid
+                    ORDER BY m.sent_at ASC
                     LIMIT @limit";
                 
                 using (var command = new NpgsqlCommand(query, connection))
@@ -121,7 +136,9 @@ namespace moodify_ai_app.Repositories
                                 ActionData = reader.IsDBNull(3) ? null : JsonConvert.DeserializeObject<dynamic>(reader.GetString(3)),
                                 DraftId = reader.IsDBNull(4) ? (Guid?)null : reader.GetGuid(4),
                                 PlaylistName = reader.IsDBNull(5) ? null : reader.GetString(5),
-                                Songs = reader.IsDBNull(6) ? null : JsonConvert.DeserializeObject<List<string>>(reader.GetString(6))
+                                Songs = reader.IsDBNull(6) ? null : JsonConvert.DeserializeObject<List<string>>(reader.GetString(6)),
+                                PlaylistStatus = reader.IsDBNull(7) ? null : reader.GetString(7),
+                                PlaylistSpotifyUrl = reader.IsDBNull(8) ? null : reader.GetString(8)
                             });
                         }
                     }
@@ -286,5 +303,141 @@ namespace moodify_ai_app.Repositories
             }
             finally { DbConnectionHelper.SafeClose(connection); }
         }
+
+        public List<PlaylistSummary> GetSessionPlaylists(Guid sessionId)
+        {
+            var playlists = new List<PlaylistSummary>();
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = @"
+                    SELECT playlist_id, proposed_name, status, raw_songs_data, spotify_playlist_url, created_at
+                    FROM playlists
+                    WHERE session_id = @sid
+                    ORDER BY created_at ASC";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    using (var reader = command.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            string songsJson = reader.IsDBNull(3) ? "[]" : reader.GetString(3);
+                            playlists.Add(new PlaylistSummary
+                            {
+                                PlaylistId = reader.GetGuid(0),
+                                ProposedName = reader.IsDBNull(1) ? "Müzik Listesi" : reader.GetString(1),
+                                Status = reader.IsDBNull(2) ? "Pending" : reader.GetString(2),
+                                Songs = JsonConvert.DeserializeObject<List<string>>(songsJson) ?? new List<string>(),
+                                SpotifyUrl = reader.IsDBNull(4) ? null : reader.GetString(4),
+                                CreatedAt = reader.GetDateTime(5)
+                            });
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, "Error fetching session playlists"); }
+            finally { DbConnectionHelper.SafeClose(connection); }
+            return playlists;
+        }
+
+        public bool UpdatePlaylistStatusAndUrl(Guid playlistId, string status, string spotifyUrl)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "UPDATE playlists SET status = @status, spotify_playlist_url = @url WHERE playlist_id = @pid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@pid", playlistId);
+                    command.Parameters.AddWithValue("@status", status);
+                    command.Parameters.AddWithValue("@url", (object)spotifyUrl ?? DBNull.Value);
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error updating playlist status and URL");
+                return false;
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        public (string PlaylistId, string PlaylistUrl, string PlaylistName)? GetSessionSpotifyPlaylist(Guid sessionId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "SELECT spotify_playlist_id, spotify_playlist_url, spotify_playlist_name FROM chat_sessions WHERE session_id = @sid LIMIT 1";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    using (var reader = command.ExecuteReader())
+                    {
+                        if (reader.Read() && !reader.IsDBNull(0))
+                        {
+                            return (
+                                PlaylistId:   reader.GetString(0),
+                                PlaylistUrl:  reader.IsDBNull(1) ? null : reader.GetString(1),
+                                PlaylistName: reader.IsDBNull(2) ? null : reader.GetString(2)
+                            );
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, "Error fetching session Spotify playlist"); }
+            finally { DbConnectionHelper.SafeClose(connection); }
+            return null;
+        }
+
+        public bool SetSessionSpotifyPlaylist(Guid sessionId, string playlistId, string playlistUrl, string playlistName)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = @"UPDATE chat_sessions
+                                 SET spotify_playlist_id   = @pid,
+                                     spotify_playlist_url  = @url,
+                                     spotify_playlist_name = @name
+                                 WHERE session_id = @sid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid",  sessionId);
+                    command.Parameters.AddWithValue("@pid",  playlistId);
+                    command.Parameters.AddWithValue("@url",  (object)playlistUrl  ?? DBNull.Value);
+                    command.Parameters.AddWithValue("@name", (object)playlistName ?? DBNull.Value);
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, "Error setting session Spotify playlist"); return false; }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        public bool UpdateSessionTitle(Guid sessionId, string title)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "UPDATE chat_sessions SET title = @title WHERE session_id = @sid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    command.Parameters.AddWithValue("@title", title);
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error updating session title");
+                return false;
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
     }
 }
+
