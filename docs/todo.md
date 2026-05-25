@@ -53,9 +53,9 @@
 
 ### 0.1 Versiyon Kontrolü & Branching
 
-- [ ] `main` üzerinden `feat/premium-upgrade` long-lived feature branch oluştur.
-- [ ] Her aşama için alt branch aç: `feat/phase-1-ui`, `feat/phase-2-cover`, `feat/phase-3-player`.
-- [ ] CI/CD varsa pipeline'a SQL migration validasyon adımı eklendiğinden emin ol.
+- [x] `main` üzerinden `feat/premium-upgrade` long-lived feature branch oluştur. _(commit `8d40fe8`, origin'e push edildi)_
+- [x] Her aşama için alt branch aç: `feat/phase-1-ui`, `feat/phase-2-cover`, `feat/phase-3-player`. _(lokal olarak oluşturuldu; ilgili aşama başlangıcında push edilecek)_
+- [x] ~~CI/CD varsa pipeline'a SQL migration validasyon adımı eklendiğinden emin ol.~~ **N/A** — repo'da `.github/workflows`, `azure-pipelines.yml`, `Jenkinsfile` vb. yok. CI/CD eklendiğinde bu madde yeniden açılmalı.
 
 ### 0.2 Ortam Değişkenleri (`.env`)
 
