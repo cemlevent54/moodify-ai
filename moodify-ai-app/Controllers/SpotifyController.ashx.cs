@@ -49,6 +49,10 @@ namespace moodify_ai_app.Controllers
                 {
                     await HandleSavePlaylist(context, user);
                 }
+                else if (path.EndsWith("/api/spotify/search"))
+                {
+                    await HandleSearchTracks(context, user);
+                }
                 else
                 {
                     context.Response.ContentType = "application/json";
@@ -178,6 +182,68 @@ namespace moodify_ai_app.Controllers
                 _logger.Error(ex, $"Error matching songs for user {user.UserId}");
                 context.Response.ContentType = "application/json";
                 context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Şarkı eşleştirme sırasında beklenmeyen bir hata oluştu.")));
+            }
+        }
+
+        // Phase 2.A.3 — GET /api/spotify/search?q={query}&limit={n}
+        private async Task HandleSearchTracks(HttpContext context, CurrentUser user)
+        {
+            context.Response.ContentType = "application/json";
+
+            string query = context.Request.QueryString["q"];
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                context.Response.StatusCode = 400;
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Arama sorgusu boş olamaz.")));
+                return;
+            }
+            query = query.Trim();
+            if (query.Length > 200)
+            {
+                context.Response.StatusCode = 400;
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Arama sorgusu çok uzun.")));
+                return;
+            }
+
+            int limit = 5;
+            int.TryParse(context.Request.QueryString["limit"], out limit);
+            if (limit <= 0) limit = 5;
+            if (limit > 20) limit = 20;
+
+            // Verify Spotify is connected before we issue API calls
+            var status = _spotifyService.GetSpotifyStatus(user.UserId);
+            if (!status.IsConnected)
+            {
+                context.Response.StatusCode = 403;
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Spotify hesabınız bağlı değil.")));
+                return;
+            }
+
+            // Rate limit: 30 / 60s per user
+            if (RateLimiter.IsLimitExceeded($"spotify_search_{user.UserId}", 30, 60))
+            {
+                context.Response.StatusCode = 429;
+                context.Response.Headers.Add("Retry-After", "60");
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çok hızlı arama isteği gönderiyorsunuz. Lütfen biraz bekleyip tekrar deneyiniz.")));
+                return;
+            }
+
+            try
+            {
+                var tracks = await _spotifyService.SearchTracksMultiForUserAsync(user.UserId, query, limit);
+                _logger.Info($"Spotify search ok. userId={user.UserId}, q='{query}', limit={limit}, results={tracks?.Count ?? 0}");
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new { tracks = tracks })));
+            }
+            catch (InvalidOperationException ex)
+            {
+                context.Response.StatusCode = 403;
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError(ex.Message)));
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, $"Spotify search failed for user {user.UserId}, q='{query}'");
+                context.Response.StatusCode = 500;
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Spotify aramaları sırasında beklenmeyen bir hata oluştu.")));
             }
         }
 

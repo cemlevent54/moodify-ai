@@ -17,6 +17,10 @@ namespace moodify_ai_app.Infrastructure
         public static string SpotifyClientId => GetValue("SPOTIFY_CLIENT_ID");
         public static string SpotifyClientSecret => GetValue("SPOTIFY_CLIENT_SECRET");
         public static string SpotifyRedirectUri => GetValue("SPOTIFY_REDIRECT_URI");
+        public static string SpotifyPlaybackScopes => GetValue("SPOTIFY_PLAYBACK_SCOPES");
+
+        // Cover art rendering (Phase 2)
+        public static string CoverArtFontFamily => GetValue("COVER_ART_FONT_FAMILY") ?? "Segoe UI";
 
         private static string GetValue(string key) => Environment.GetEnvironmentVariable(key);
 

@@ -72,6 +72,8 @@ namespace moodify_ai_app
             routes.Add(new Route("api/spotify/status", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             routes.Add(new Route("api/spotify/match-songs", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             routes.Add(new Route("api/spotify/save-playlist", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            // Phase 2.A.3 — Multi-track search for the in-list edit popover
+            routes.Add(new Route("api/spotify/search", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             routes.Add(new Route("callback", new HttpHandlerRoute("~/Controllers/SpotifyCallbackHandler.ashx")));
         }
     }

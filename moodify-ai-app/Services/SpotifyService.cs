@@ -6,8 +6,12 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using Newtonsoft.Json;
 using NLog;
+using moodify_ai_app.DTOs.Spotify;
 using moodify_ai_app.Infrastructure;
 
 namespace moodify_ai_app.Services
@@ -261,6 +265,292 @@ namespace moodify_ai_app.Services
         {
             var userRepo = new moodify_ai_app.Repositories.UserRepository();
             return userRepo.UpdateSpotifyTokens(userId, spotifyId, refreshToken, displayName, avatarUrl);
+        }
+
+        // ============================================================
+        // Phase 2.A.1 — Multi-result track search (used by /api/spotify/search)
+        // ============================================================
+        public async Task<List<SpotifyTrack>> SearchTracksMultiAsync(string accessToken, string query, int limit = 5)
+        {
+            var empty = new List<SpotifyTrack>();
+            if (string.IsNullOrWhiteSpace(query) || string.IsNullOrEmpty(accessToken))
+            {
+                return empty;
+            }
+            if (limit <= 0) limit = 5;
+            if (limit > 20) limit = 20; // Spotify caps at 50; we keep popover lean
+
+            using (var client = new HttpClient())
+            {
+                client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+
+                var url = $"https://api.spotify.com/v1/search?type=track&limit={limit}&q={Uri.EscapeDataString(query)}";
+                HttpResponseMessage response;
+                try
+                {
+                    response = await client.GetAsync(url);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, $"SearchTracksMultiAsync: HTTP request failed for query='{query}'");
+                    return empty;
+                }
+
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                {
+                    _logger.Warn($"SearchTracksMultiAsync: Spotify returned 401 for query='{query}'");
+                    return empty;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    var err = await response.Content.ReadAsStringAsync();
+                    _logger.Warn($"SearchTracksMultiAsync: non-success status {(int)response.StatusCode} for query='{query}'. Body={err}");
+                    return empty;
+                }
+
+                var body = await response.Content.ReadAsStringAsync();
+                dynamic parsed;
+                try
+                {
+                    parsed = JsonConvert.DeserializeObject<dynamic>(body);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, "SearchTracksMultiAsync: failed to parse Spotify response");
+                    return empty;
+                }
+
+                var items = parsed?.tracks?.items;
+                if (items == null) return empty;
+
+                var results = new List<SpotifyTrack>();
+                foreach (var item in items)
+                {
+                    string trackName  = item.name;
+                    string trackUri   = item.uri;
+                    string albumName  = item.album?.name;
+                    int    durationMs = item.duration_ms ?? 0;
+
+                    string artistName = null;
+                    if (item.artists != null && item.artists.Count > 0)
+                    {
+                        artistName = string.Join(", ", ((IEnumerable<dynamic>)item.artists).Select(a => (string)a.name));
+                    }
+
+                    string albumImage = null;
+                    if (item.album?.images != null && item.album.images.Count > 0)
+                    {
+                        // Spotify returns images sorted desc by size; pick the smallest >= 64px or the last one
+                        var imgs = (IEnumerable<dynamic>)item.album.images;
+                        albumImage = (string)(imgs.LastOrDefault()?.url ?? imgs.First().url);
+                    }
+
+                    results.Add(new SpotifyTrack
+                    {
+                        Uri = trackUri,
+                        Name = trackName,
+                        Artist = artistName,
+                        Album = albumName,
+                        DurationMs = durationMs,
+                        AlbumImageUrl = albumImage
+                    });
+                }
+
+                return results;
+            }
+        }
+
+        public async Task<List<SpotifyTrack>> SearchTracksMultiForUserAsync(Guid userId, string query, int limit = 5)
+        {
+            var accessToken = await GetValidAccessTokenAsync(userId);
+            if (string.IsNullOrEmpty(accessToken))
+            {
+                throw new InvalidOperationException("Spotify connection required.");
+            }
+            return await SearchTracksMultiAsync(accessToken, query, limit);
+        }
+
+        // ============================================================
+        // Phase 2.A.1 — Upload custom playlist cover
+        // ============================================================
+        public async Task<bool> UploadPlaylistCoverImageAsync(string accessToken, string playlistId, string base64Jpeg)
+        {
+            if (string.IsNullOrEmpty(accessToken) || string.IsNullOrEmpty(playlistId) || string.IsNullOrEmpty(base64Jpeg))
+            {
+                return false;
+            }
+
+            // Spotify enforces a 256 KB limit on the Base64 payload size.
+            const int MaxBase64Length = 256_000;
+            if (base64Jpeg.Length > MaxBase64Length)
+            {
+                _logger.Warn($"UploadPlaylistCoverImageAsync: Base64 size {base64Jpeg.Length}B exceeds Spotify 256KB limit for playlist {playlistId}");
+                return false;
+            }
+
+            using (var client = new HttpClient())
+            {
+                client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+
+                var content = new StringContent(base64Jpeg, Encoding.UTF8, "image/jpeg");
+                // StringContent default Content-Type is text/plain; force image/jpeg:
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg");
+
+                HttpResponseMessage response;
+                try
+                {
+                    response = await client.PutAsync($"https://api.spotify.com/v1/playlists/{playlistId}/images", content);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, $"UploadPlaylistCoverImageAsync: HTTP request failed for playlist {playlistId}");
+                    return false;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    var err = await response.Content.ReadAsStringAsync();
+                    _logger.Warn($"UploadPlaylistCoverImageAsync: Spotify rejected upload for {playlistId}. Status={(int)response.StatusCode}, Body={err}");
+                    return false;
+                }
+
+                _logger.Info($"Cover image uploaded for playlist {playlistId} ({base64Jpeg.Length}B base64)");
+                return true;
+            }
+        }
+
+        // ============================================================
+        // Phase 2.A.1 — GDI+ procedural cover art (500x500, JPEG q85)
+        // Decision: Windows IIS deployment assumed; SkiaSharp deferred.
+        // See docs/architecture.md for the platform rationale.
+        // ============================================================
+        public string GenerateAbstractCoverImage(string playlistName, string themeName)
+        {
+            const int size = 500;
+
+            // Theme-driven gradient palette. Falls back to a neutral dark scheme.
+            (Color start, Color end) palette;
+            switch ((themeName ?? "default").ToLowerInvariant())
+            {
+                case "energy": palette = (Color.FromArgb(255, 0x3d, 0x1a, 0x04), Color.FromArgb(255, 0xff, 0x8c, 0x42)); break;
+                case "calm":   palette = (Color.FromArgb(255, 0x05, 0x26, 0x22), Color.FromArgb(255, 0x2e, 0xc4, 0xb6)); break;
+                case "focus":  palette = (Color.FromArgb(255, 0x0b, 0x1a, 0x30), Color.FromArgb(255, 0x4d, 0x96, 0xff)); break;
+                case "sad":    palette = (Color.FromArgb(255, 0x1a, 0x1a, 0x2e), Color.FromArgb(255, 0x8a, 0x8a, 0xd6)); break;
+                default:       palette = (Color.FromArgb(255, 0x12, 0x12, 0x12), Color.FromArgb(255, 0x28, 0x28, 0x28)); break;
+            }
+
+            // Deterministic shape layout per name so the same playlist gets the same cover.
+            var rng = new Random((playlistName ?? string.Empty).GetHashCode());
+
+            using (var bitmap = new Bitmap(size, size, PixelFormat.Format24bppRgb))
+            {
+                using (var g = Graphics.FromImage(bitmap))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+
+                    // Background gradient (top-left → bottom-right)
+                    var rect = new Rectangle(0, 0, size, size);
+                    using (var bg = new LinearGradientBrush(rect, palette.start, palette.end, 135f))
+                    {
+                        g.FillRectangle(bg, rect);
+                    }
+
+                    // 3–5 semi-transparent shapes
+                    int shapeCount = 3 + rng.Next(0, 3);
+                    for (int i = 0; i < shapeCount; i++)
+                    {
+                        int alpha = 40 + rng.Next(0, 60);
+                        var fill = Color.FromArgb(alpha, 255, 255, 255);
+                        int w = 120 + rng.Next(0, 240);
+                        int h = 120 + rng.Next(0, 240);
+                        int x = rng.Next(-60, size - 60);
+                        int y = rng.Next(-60, size - 60);
+
+                        using (var brush = new SolidBrush(fill))
+                        {
+                            if (i % 2 == 0)
+                            {
+                                g.FillEllipse(brush, x, y, w, h);
+                            }
+                            else
+                            {
+                                // Tilted triangle
+                                var pts = new[]
+                                {
+                                    new Point(x, y),
+                                    new Point(x + w, y + rng.Next(-40, 40)),
+                                    new Point(x + rng.Next(-30, 30), y + h)
+                                };
+                                g.FillPolygon(brush, pts);
+                            }
+                        }
+                    }
+
+                    // Playlist name (bold, two lines max, centered horizontally near bottom)
+                    string fontFamily = EnvReader.CoverArtFontFamily ?? "Segoe UI";
+                    string safeName = (playlistName ?? "Moodify").Trim();
+                    if (safeName.Length > 60) safeName = safeName.Substring(0, 57) + "…";
+
+                    using (var font = SafeFont(fontFamily, 28f, FontStyle.Bold))
+                    using (var watermarkFont = SafeFont(fontFamily, 8f, FontStyle.Regular))
+                    using (var textBrush = new SolidBrush(Color.White))
+                    using (var watermarkBrush = new SolidBrush(Color.FromArgb(0x66, 0xff, 0xff, 0xff)))
+                    {
+                        var nameRect = new RectangleF(20, size - 140, size - 40, 110);
+                        var nameFmt = new StringFormat
+                        {
+                            Alignment = StringAlignment.Center,
+                            LineAlignment = StringAlignment.Far,
+                            Trimming = StringTrimming.EllipsisCharacter,
+                            FormatFlags = StringFormatFlags.LineLimit
+                        };
+                        g.DrawString(safeName, font, textBrush, nameRect, nameFmt);
+
+                        var watermarkRect = new RectangleF(0, 10, size - 16, 20);
+                        var watermarkFmt = new StringFormat
+                        {
+                            Alignment = StringAlignment.Far,
+                            LineAlignment = StringAlignment.Near
+                        };
+                        g.DrawString("Moodify AI", watermarkFont, watermarkBrush, watermarkRect, watermarkFmt);
+                    }
+                }
+
+                using (var ms = new MemoryStream())
+                {
+                    var jpegEncoder = ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.MimeType == "image/jpeg");
+                    if (jpegEncoder == null)
+                    {
+                        // Fallback to default Save (still JPEG-like via image format)
+                        bitmap.Save(ms, ImageFormat.Jpeg);
+                    }
+                    else
+                    {
+                        using (var encoderParams = new EncoderParameters(1))
+                        {
+                            encoderParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 85L);
+                            bitmap.Save(ms, jpegEncoder, encoderParams);
+                        }
+                    }
+                    return Convert.ToBase64String(ms.ToArray());
+                }
+            }
+        }
+
+        private static Font SafeFont(string family, float size, FontStyle style)
+        {
+            try
+            {
+                return new Font(family, size, style, GraphicsUnit.Point);
+            }
+            catch
+            {
+                // GenericSansSerif is always available; protects against missing fonts on hardened hosts.
+                return new Font(FontFamily.GenericSansSerif, size, style, GraphicsUnit.Point);
+            }
         }
     }
 

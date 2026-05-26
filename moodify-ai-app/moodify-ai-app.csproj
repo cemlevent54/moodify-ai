@@ -276,6 +276,8 @@
     <Compile Include="Models\User.cs" />
     <Compile Include="DTOs\Login\AuthResult.cs" />
     <Compile Include="DTOs\Login\LoginRequest.cs" />
+    <Compile Include="DTOs\Spotify\SpotifyTrack.cs" />
+    <Compile Include="DTOs\Spotify\SpotifySearchResponse.cs" />
     <Compile Include="Repositories\UserRepository.cs" />
     <Compile Include="Services\AuthService.cs" />
     <Compile Include="Services\JwtService.cs" />

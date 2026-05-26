@@ -64,6 +64,7 @@ namespace moodify_ai_app.Services
                     {
                         string playlistName = parsed.ActionData.playlist_name ?? "Moodify Listesi";
                         bool autoSave = parsed.ActionData.auto_save == true || parsed.ActionData.auto_save?.ToString().ToLower() == "true";
+                        string moodTheme = parsed.ActionData.mood_theme?.ToString();
 
                         // 1. Save message and draft
                         Guid aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
@@ -75,7 +76,7 @@ namespace moodify_ai_app.Services
                         var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
                         if (autoSave && spotifyStatus.IsConnected)
                         {
-                            spotifyUrl = await TryPerformAutoSaveAsync(userId, sessionId, playlistName, songs);
+                            spotifyUrl = await TryPerformAutoSaveAsync(userId, sessionId, playlistName, songs, moodTheme);
                             if (spotifyUrl != null)
                                 _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
                         }
@@ -86,6 +87,7 @@ namespace moodify_ai_app.Services
                             playlistName = playlistName,
                             songs = songs,
                             auto_save = autoSave,
+                            mood_theme = moodTheme,
                             isExecuted = spotifyUrl != null,
                             spotifyUrl = spotifyUrl
                         };
@@ -171,7 +173,7 @@ namespace moodify_ai_app.Services
             }
         }
 
-        private async Task<string> TryPerformAutoSaveAsync(Guid userId, Guid sessionId, string playlistName, List<string> songs)
+        private async Task<string> TryPerformAutoSaveAsync(Guid userId, Guid sessionId, string playlistName, List<string> songs, string moodTheme = null)
         {
             try
             {
@@ -188,7 +190,7 @@ namespace moodify_ai_app.Services
 
                 if (matchedUris.Count == 0) return null;
 
-                return await SaveToSessionPlaylistAsync(userId, sessionId, playlistName, matchedUris, accessToken, spotifyService);
+                return await SaveToSessionPlaylistAsync(userId, sessionId, playlistName, matchedUris, accessToken, spotifyService, moodTheme);
             }
             catch (Exception ex)
             {
@@ -198,7 +200,7 @@ namespace moodify_ai_app.Services
         }
 
         // Core logic: create session playlist on first save, add tracks on subsequent saves
-        private async Task<string> SaveToSessionPlaylistAsync(Guid userId, Guid sessionId, string playlistName, List<string> matchedUris, string accessToken, SpotifyService spotifyService)
+        private async Task<string> SaveToSessionPlaylistAsync(Guid userId, Guid sessionId, string playlistName, List<string> matchedUris, string accessToken, SpotifyService spotifyService, string moodTheme = null)
         {
             var existing = _chatRepository.GetSessionSpotifyPlaylist(sessionId);
 
@@ -218,9 +220,31 @@ namespace moodify_ai_app.Services
                 spotifyPlaylistId = await spotifyService.CreateFullPlaylistAsync(accessToken, playlistName, matchedUris);
                 spotifyUrl        = $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
                 _chatRepository.SetSessionSpotifyPlaylist(sessionId, spotifyPlaylistId, spotifyUrl, playlistName);
+
+                // Phase 2.A.2 — Best-effort custom cover upload. Failure must not break the save.
+                await TryUploadCustomCoverAsync(spotifyService, accessToken, spotifyPlaylistId, playlistName, moodTheme);
             }
 
             return spotifyUrl;
+        }
+
+        private async Task TryUploadCustomCoverAsync(SpotifyService spotifyService, string accessToken, string spotifyPlaylistId, string playlistName, string moodTheme)
+        {
+            try
+            {
+                string base64Jpeg = spotifyService.GenerateAbstractCoverImage(playlistName, moodTheme);
+                if (string.IsNullOrEmpty(base64Jpeg)) return;
+                bool ok = await spotifyService.UploadPlaylistCoverImageAsync(accessToken, spotifyPlaylistId, base64Jpeg);
+                if (!ok)
+                {
+                    NLog.LogManager.GetCurrentClassLogger().Warn($"Custom cover upload returned false. playlist={spotifyPlaylistId}, theme={moodTheme ?? "(default)"}");
+                }
+            }
+            catch (Exception ex)
+            {
+                // Cover is optional — never abort the save flow.
+                NLog.LogManager.GetCurrentClassLogger().Warn(ex, $"Custom cover upload threw. playlist={spotifyPlaylistId}, theme={moodTheme ?? "(default)"}");
+            }
         }
 
         public async Task<string> SavePlaylistToSessionAsync(Guid userId, Guid draftId, string customName, List<string> matchedUris)

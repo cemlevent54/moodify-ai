@@ -193,58 +193,47 @@
 
 ---
 
-### 2.A — BACKEND GÖREVLERİ
+### 2.A — BACKEND GÖREVLERİ ✅ _(kod tamamlandı; Spotify entegrasyon testi manuel)_
 
-#### 2.A.1 Spotify Service
+> **Mimari karar (overnight prompt):** Production hedefi Windows IIS varsayıldı — GDI+ ile devam, SkiaSharp ertelendi. Linux'a geçilirse `GenerateAbstractCoverImage` SkiaSharp'a port edilmeli. Bu karar [docs/architecture.md](architecture.md)'ye not düşülecek.
 
-- [ ] **[MODIFY]** [moodify-ai-app/Services/SpotifyService.cs](../moodify-ai-app/Services/SpotifyService.cs)
-  - [ ] `Task<List<SpotifyTrack>> SearchTracksMultiAsync(string accessToken, string query, int limit = 5)`
-    - [ ] `GET https://api.spotify.com/v1/search?type=track&limit={limit}&q={query}` çağrısı.
-    - [ ] Sonuçlar `SpotifyTrack` POCO'ya map edilir (`uri, name, artist, album, durationMs, albumImage`).
-    - [ ] Boş query veya 401 token'da `EmptyList()` döner; loglama NLog `Warn`.
-  - [ ] `Task<bool> UploadPlaylistCoverImageAsync(string accessToken, string playlistId, string base64Jpeg)`
-    - [ ] `PUT https://api.spotify.com/v1/playlists/{playlistId}/images` (Content-Type: `image/jpeg`, Body: ham Base64 string).
-    - [ ] **256 KB sınırı** Spotify zorunlu — `base64Jpeg.Length > 256_000` ise compress fallback veya throw.
-  - [ ] `string GenerateAbstractCoverImage(string playlistName, string themeName)`
-    - [ ] `System.Drawing` (GDI+) ile **500x500** bitmap oluşturulur:
-      - Arka plan: tema renkleri arası `LinearGradientBrush`.
-      - 3-5 yarı saydam geometrik şekil (Ellipse + Polygon) rastgele konumda.
-      - Alt-orta hizada playlist ismi (max 2 satır, `Bold 28pt`).
-      - Sağ üstte küçük "Moodify AI" watermark (`8pt`, `#FFFFFF66`).
-    - [ ] JPEG encoder (quality 85) ile `MemoryStream` → Base64 string döner.
-    - [ ] `IDisposable` kaynakları `using` ile yönet (`Graphics`, `Bitmap`, `Brush`).
+#### 2.A.1 Spotify Service ✅
 
-> ⚠️ **GDI+ Notu:** ASP.NET (Web Forms) `System.Drawing` referansı zaten mevcuttur, ancak Azure App Service Linux'ta GDI+ çalışmaz. Production hedefi Linux ise `SkiaSharp` alternatifi düşünülmeli — bu kararı Aşama 2 başlamadan ekiple netleştir.
+- [x] **[MODIFY]** [moodify-ai-app/Services/SpotifyService.cs](../moodify-ai-app/Services/SpotifyService.cs)
+  - [x] `Task<List<SpotifyTrack>> SearchTracksMultiAsync(accessToken, query, limit=5)` — `GET /v1/search?type=track`, sonuçlar `SpotifyTrack` POCO'ya map (`Uri, Name, Artist, Album, DurationMs, AlbumImageUrl`). Boş query / 401 → `Warn` log + empty list. Limit 1–20 clamped.
+  - [x] `Task<List<SpotifyTrack>> SearchTracksMultiForUserAsync(userId, ...)` — token refresh sarmalayıcısı (controller buradan çağırıyor).
+  - [x] `Task<bool> UploadPlaylistCoverImageAsync(accessToken, playlistId, base64Jpeg)` — `PUT /v1/playlists/{id}/images` (Content-Type: `image/jpeg`). 256_000 char üst sınırı reddediliyor; hata `Warn`'la loglanıyor, akış bozulmuyor.
+  - [x] `string GenerateAbstractCoverImage(playlistName, themeName)` — 500×500 GDI+ bitmap, theme palette gradyanı, deterministik 3–5 yarı-saydam Ellipse/Polygon, alt-orta playlist ismi (28pt Bold, max 2 satır, ellipsis trim), sağ üstte "Moodify AI" watermark (8pt `#FFFFFF66`). JPEG quality 85 encoder + `MemoryStream → Base64`. `using`'ler ile Graphics/Bitmap/Brush/Font dispose. Font yoksa `GenericSansSerif` fallback.
 
-#### 2.A.2 ChatService — Otomatik Kapak Akışı
+#### 2.A.2 ChatService — Otomatik Kapak Akışı ✅
 
-- [ ] **[MODIFY]** [moodify-ai-app/Services/ChatService.cs](../moodify-ai-app/Services/ChatService.cs)
-  - [ ] `SavePlaylistToSessionAsync` veya `ExecutePlaylistCreationAsync` SONRASI:
-    1. `GenerateAbstractCoverImage(playlistName, moodTheme)` çağır.
-    2. `UploadPlaylistCoverImageAsync(...)` ile Spotify'a yükle.
-    3. Hata olursa **akışı bozma** (kapak opsiyonel) — sadece `Warn` logla.
+- [x] **[MODIFY]** [moodify-ai-app/Services/ChatService.cs](../moodify-ai-app/Services/ChatService.cs)
+  - [x] `SaveToSessionPlaylistAsync` "yeni playlist" dalında `CreateFullPlaylistAsync` sonrası `TryUploadCustomCoverAsync(...)` çağrılıyor.
+  - [x] `HandlePostStreamProcessingAsync` parsed.ActionData'dan `mood_theme` okuyup `TryPerformAutoSaveAsync` üzerinden `SaveToSessionPlaylistAsync`'e taşıyor.
+  - [x] Mevcut playlist'e şarkı ekleme (re-save) durumunda cover yeniden yüklenmiyor (sadece create'te).
+  - [x] Try/catch ile her hata `Warn` loglanıyor; playlist save akışı bozulmuyor.
+  - [x] `finalActionData` artık `mood_theme` alanını da frontend'e iletiyor (action_data passthrough).
 
-#### 2.A.3 Controller (API) Katmanı
+#### 2.A.3 Controller (API) Katmanı ✅
 
-- [ ] **[MODIFY]** [moodify-ai-app/Controllers/SpotifyController.ashx.cs](../moodify-ai-app/Controllers/SpotifyController.ashx.cs)
-  - [ ] `GET /api/spotify/search?q={query}&limit=5`
-    - Auth + Spotify bağlantısı zorunlu.
-    - `403` Spotify bağlı değilse, `429` rate limit, `200` JSON liste.
-    - Rate limit: 30/60sn / kullanıcı.
-  - [ ] `RouteConfig.cs` içine route ekle.
+- [x] **[MODIFY]** [moodify-ai-app/Controllers/SpotifyController.ashx.cs](../moodify-ai-app/Controllers/SpotifyController.ashx.cs) — `HandleSearchTracks` eklendi:
+  - 400 (boş/çok uzun query), 403 (Spotify bağlı değil), 429 (`spotify_search_{userId}` 30/60sn), 200 `{ tracks: [...] }`, 500 (beklenmeyen).
+  - `_logger.Info` her başarılı aramada (userId + query + sonuç sayısı).
+- [x] **[MODIFY]** [moodify-ai-app/App_Start/RouteConfig.cs](../moodify-ai-app/App_Start/RouteConfig.cs) — `api/spotify/search` route'u eklendi.
+- [x] **[MODIFY]** [moodify-ai-app/Infrastructure/EnvReader.cs](../moodify-ai-app/Infrastructure/EnvReader.cs) — `SpotifyPlaybackScopes` ve `CoverArtFontFamily` (default `Segoe UI`) accessor'ları eklendi (Aşama 0.2 env keyleri için).
 
-#### 2.A.4 DTO Güncellemeleri
+#### 2.A.4 DTO Güncellemeleri ✅
 
-- [ ] **[NEW]** `DTOs/Spotify/SpotifyTrack.cs` (yoksa) — `Uri, Name, Artist, Album, DurationMs, AlbumImageUrl` alanları.
-- [ ] **[NEW]** `DTOs/Spotify/SpotifySearchResponse.cs` — `IReadOnlyList<SpotifyTrack> Tracks`.
+- [x] **[NEW]** [moodify-ai-app/DTOs/Spotify/SpotifyTrack.cs](../moodify-ai-app/DTOs/Spotify/SpotifyTrack.cs) — `Uri, Name, Artist, Album, DurationMs, AlbumImageUrl`.
+- [x] **[NEW]** [moodify-ai-app/DTOs/Spotify/SpotifySearchResponse.cs](../moodify-ai-app/DTOs/Spotify/SpotifySearchResponse.cs) — `IReadOnlyList<SpotifyTrack> Tracks`.
+- [x] `.csproj` Compile Include'lar eklendi.
 
 #### 2.A.5 Backend Kabul Kriterleri (Aşama 2)
 
-- [ ] Üretilen kapak Spotify'a yüklendiğinde `Get Playlist` endpoint'i yeni image URL'i döner.
-- [ ] `GenerateAbstractCoverImage` belleksizinti yapmıyor (`dotMemory`/`PerfView` ile spot check).
-- [ ] 256 KB üstü görseller engelleniyor (manuel test: çok uzun playlist ismi).
-- [ ] Sosyal/profesyonel **isim escape** (XSS değil ama Spotify tarafı):
-   - playlistName içinde emoji, RTL karakterleri varsa GDI+ doğru çiziyor.
+- [⏸️ MANUEL TEST: kullanıcı] Üretilen kapak Spotify'a yüklendiğinde `Get Playlist` endpoint'i yeni image URL'i döner. _(Spotify üzerinde gerçek bir playlist oluşturup `GET /v1/playlists/{id}` ile kontrol gerek.)_
+- [⏸️ MANUEL TEST: kullanıcı] `GenerateAbstractCoverImage` belleksizintı yapmıyor (`dotMemory`/`PerfView` spot check). _(Otomatik ölçüm yapılamadı; kod tüm IDisposable kaynakları `using` ile sarıyor.)_
+- [x] 256 KB üstü görseller engelleniyor — `UploadPlaylistCoverImageAsync` `Base64Length > 256_000` ise upload denenmeden `Warn` + `false` döner.
+- [x] Playlist ismi tek-string olarak `Graphics.DrawString` ile çizilir — emoji/RTL desteği GDI+ font seçimine bağlı; 60+ karakter ellipsis trim. (Gerçek glyph render kalitesi platforma bağlı.)
 
 ---
 
