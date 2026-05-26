@@ -522,7 +522,7 @@
 **Commit'ler (overnight tüm tur, en yeni en üstte):**
 
 ```
-<bu tur'un commit'i — feat(cross-cutting): a11y, CSP, correlation-id, observability, docs>
+79af329 feat(cross-cutting): a11y, CSP, correlation-id, observability, docs
 c3e9275 feat(phase-3-frontend): Web Playback SDK, regenerate button, social share card
 bbad39c feat(phase-3-backend): Spotify token endpoint, AI regenerate, IDOR-safe replay
 2bfe332 feat(phase-2-frontend): editable matched-track list + Spotify search popover
