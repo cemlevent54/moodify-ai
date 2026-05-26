@@ -360,6 +360,25 @@ namespace moodify_ai_app.Services
             return spotifyUrl;
         }
 
+        public bool DeleteChatSession(Guid sessionId, Guid userId)
+        {
+            // Ownership check is intentionally separate from DELETE so that
+            // the controller can distinguish 403 (someone else's session) from
+            // 404 (session never existed for this user / already deleted).
+            if (!_chatRepository.IsSessionOwnedByUser(sessionId, userId))
+            {
+                throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
+            }
+
+            bool deleted = _chatRepository.DeleteSession(sessionId, userId);
+            if (!deleted)
+            {
+                NLog.LogManager.GetCurrentClassLogger().Warn(
+                    $"DeleteChatSession affected 0 rows. userId={userId}, sessionId={sessionId} (race condition or already deleted)");
+            }
+            return deleted;
+        }
+
         private async Task GenerateAndSetSessionTitleAsync(Guid sessionId, string userContent)
         {
             try

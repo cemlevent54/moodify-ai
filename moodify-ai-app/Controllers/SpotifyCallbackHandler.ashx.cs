@@ -71,9 +71,22 @@ namespace moodify_ai_app.Controllers
                 // Spotify kullanıcı bilgisini al
                 var spotifyProfile = await _spotifyService.GetUserProfileAsync(tokens.AccessToken);
 
-                // Veritabanına kaydet (Kritik: Spotify ID'sini kaydetmeliyiz, DisplayName değil)
+                // Profil görselini al (mevcutsa ilk resmi kullan — Spotify yüksek çözünürlüğü
+                // genelde liste başında döndürür). Repository COALESCE kullandığı için null'a
+                // izin verilir: kullanıcı sonradan resmini kaldırırsa eski değer korunur.
+                string avatarUrl = (spotifyProfile.Images != null && spotifyProfile.Images.Count > 0)
+                    ? spotifyProfile.Images[0].Url
+                    : null;
+
+                // Veritabanına kaydet (Kritik: Spotify ID'sini kaydetmeliyiz, DisplayName ise
+                // sadece UI gösterimi için cache'leniyor — kimlik olarak kullanılamaz).
                 // C-S-R standardı gereği repository yerine servisi çağırıyoruz.
-                bool success = _spotifyService.UpdateSpotifyTokens(currentUser.UserId, spotifyProfile.Id, tokens.RefreshToken);
+                bool success = _spotifyService.UpdateSpotifyTokens(
+                    currentUser.UserId,
+                    spotifyProfile.Id,
+                    tokens.RefreshToken,
+                    spotifyProfile.DisplayName,
+                    avatarUrl);
 
                 if (success)
                 {

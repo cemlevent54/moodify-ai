@@ -251,17 +251,16 @@ namespace moodify_ai_app.Services
             return await CreateFullPlaylistAsync(accessToken, playlistName, uris);
         }
 
-        public (bool IsConnected, string SpotifyUsername) GetSpotifyStatus(Guid userId)
+        public moodify_ai_app.Repositories.SpotifyUserStatus GetSpotifyStatus(Guid userId)
         {
             var userRepo = new moodify_ai_app.Repositories.UserRepository();
-            var status = userRepo.GetSpotifyStatus(userId);
-            return (status.IsConnected, status.SpotifyUsername);
+            return userRepo.GetSpotifyStatus(userId);
         }
 
-        public bool UpdateSpotifyTokens(Guid userId, string spotifyId, string refreshToken)
+        public bool UpdateSpotifyTokens(Guid userId, string spotifyId, string refreshToken, string displayName, string avatarUrl)
         {
             var userRepo = new moodify_ai_app.Repositories.UserRepository();
-            return userRepo.UpdateSpotifyTokens(userId, spotifyId, refreshToken);
+            return userRepo.UpdateSpotifyTokens(userId, spotifyId, refreshToken, displayName, avatarUrl);
         }
     }
 

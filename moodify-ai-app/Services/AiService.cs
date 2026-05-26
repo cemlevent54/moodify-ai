@@ -207,12 +207,21 @@ JSON FORMATI:
   ""intent"": ""create_playlist"",
   ""playlist_name"": ""Liste Adı"",
   ""songs"": [""Sanatçı - Şarkı 1"", ""Sanatçı - Şarkı 2""],
-  ""auto_save"": false
+  ""auto_save"": false,
+  ""mood_theme"": ""calm""
 }}
 ```
 KONTROL KURALI:
 * Kullanıcı 'kaydet', 'oluştur', 'spotify'a at', 'listeye ekle' gibi aksiyon belirten bir kelime kullanırsa `auto_save` değerini MUTLAKA `true` yap.
-* Sadece 'öneri yap', 'şarkı söyle' gibi durumlarda `false` kalsın."
+* Sadece 'öneri yap', 'şarkı söyle' gibi durumlarda `false` kalsın.
+
+MOOD THEME KURALI:
+* `mood_theme` alanını MUTLAKA doldur. İzin verilen değerler SADECE şunlardır: `energy`, `calm`, `focus`, `sad`, `default`. BAŞKA değer DÖNDÜRME.
+* Enerjik, hareketli, motivasyon verici listeler → `energy`.
+* Sakin, dinlendirici, huzurlu, melankolik-yumuşak listeler → `calm`.
+* Çalışma, ders, derin odaklanma, konsantrasyon listeleri → `focus`.
+* Hüzünlü, kırgın, ağır duygusal listeler → `sad`.
+* Hiçbiri net değilse → `default`."
             });
 
             // 2. Add History

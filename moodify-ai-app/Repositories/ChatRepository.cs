@@ -417,6 +417,32 @@ namespace moodify_ai_app.Repositories
             finally { DbConnectionHelper.SafeClose(connection); }
         }
 
+        public bool DeleteSession(Guid sessionId, Guid userId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                // ON DELETE CASCADE on chat_sessions -> messages, playlists -> playlist_songs
+                // (defined in 001_initial_schema.sql) wipes the entire session subtree atomically.
+                // The user_id predicate is the IDOR guard: a row only deletes when the
+                // session truly belongs to the caller; otherwise 0 rows affected -> returns false.
+                string query = "DELETE FROM chat_sessions WHERE session_id = @sid AND user_id = @uid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    command.Parameters.AddWithValue("@uid", userId);
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, $"Error deleting session {sessionId} for user {userId}");
+                return false;
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
         public bool UpdateSessionTitle(Guid sessionId, string title)
         {
             NpgsqlConnection connection = null;

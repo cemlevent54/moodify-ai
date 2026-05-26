@@ -84,66 +84,57 @@
 
 ---
 
-### 1.A — BACKEND GÖREVLERİ
+### 1.A — BACKEND GÖREVLERİ ✅ _(kod tamamlandı; manuel test bekliyor)_
 
 #### 1.A.1 Veritabanı (Migration)
 
-- [ ] **[NEW]** [moodify-ai-app/Migrations/006_add_spotify_profile_fields.sql](../moodify-ai-app/Migrations/006_add_spotify_profile_fields.sql) oluştur:
-  ```sql
-  ALTER TABLE users
-    ADD COLUMN IF NOT EXISTS spotify_avatar_url   TEXT,
-    ADD COLUMN IF NOT EXISTS spotify_display_name VARCHAR(150);
-  ```
-- [ ] Migration script'i geliştirme veritabanında test et (idempotent olmalı).
-- [ ] `ON DELETE CASCADE` zincirinin `chat_sessions → messages → playlists → playlist_songs` için var olduğunu doğrula (oturum silme için kritik). Yoksa migration'a ekle.
-- [ ] **Kabul Kriteri:** Migration iki kez çalıştırıldığında hata vermemeli.
+- [x] **[NEW]** [moodify-ai-app/Migrations/006_add_spotify_profile_fields.sql](../moodify-ai-app/Migrations/006_add_spotify_profile_fields.sql) oluşturuldu (idempotent — `IF NOT EXISTS`).
+- [ ] ⏳ **Manuel adım (kullanıcı):** Migration script'i geliştirme veritabanında çalıştır.
+- [x] `ON DELETE CASCADE` zincirinin `chat_sessions → messages → playlists → playlist_songs` için tam olduğu doğrulandı (Migration 001 içinde mevcut; ek değişiklik gerekmedi).
+- [ ] ⏳ **Kabul Kriteri (test):** Migration iki kez çalıştırıldığında hata vermemeli.
 
 #### 1.A.2 Repository Katmanı
 
-- [ ] **[MODIFY]** [moodify-ai-app/Repositories/UserRepository.cs](../moodify-ai-app/Repositories/UserRepository.cs)
-  - [ ] `SpotifyUserStatus` POCO'suna `string SpotifyAvatarUrl` ve `string SpotifyDisplayName` alanları ekle.
-  - [ ] `GetSpotifyStatus(Guid userId)` metodunu `SELECT` listesine yeni iki kolonu ekleyecek şekilde güncelle.
-  - [ ] `UpdateSpotifyTokens(Guid userId, string spotifyUserId, string refreshToken, string displayName, string avatarUrl)` imzasını genişlet.
-  - [ ] SQL UPDATE içinde yeni kolonları `COALESCE(@val, current)` kalıbıyla güncelle (eski değer override edilmesin).
-- [ ] **[MODIFY]** [moodify-ai-app/Repositories/ChatRepository.cs](../moodify-ai-app/Repositories/ChatRepository.cs)
-  - [ ] `bool DeleteSession(Guid sessionId, Guid userId)` metodunu ekle.
-  - [ ] **Güvenlik:** `WHERE session_id = @sid AND user_id = @uid` — kullanıcı kendi oturumunu silmediyse satır etkilenmez ve `false` döner (IDOR engeli).
-  - [ ] Cascade delete yoksa manuel sıralama: `playlist_songs → playlists → messages → chat_sessions` (tek transaction içinde).
+- [x] **[MODIFY]** [moodify-ai-app/Repositories/UserRepository.cs](../moodify-ai-app/Repositories/UserRepository.cs)
+  - [x] `SpotifyUserStatus` POCO'suna `SpotifyAvatarUrl` ve `SpotifyDisplayName` alanları eklendi.
+  - [x] `GetSpotifyStatus(Guid userId)` SELECT listesi yeni iki kolonu çekecek şekilde güncellendi.
+  - [x] `UpdateSpotifyTokens(userId, spotifyUserId, refreshToken, displayName, avatarUrl)` 5 parametreli imzaya genişletildi.
+  - [x] SQL UPDATE yeni kolonlarda `COALESCE(@val, current)` kullanıyor (null geçerse eski değer korunur).
+- [x] **[MODIFY]** [moodify-ai-app/Repositories/ChatRepository.cs](../moodify-ai-app/Repositories/ChatRepository.cs)
+  - [x] `bool DeleteSession(Guid sessionId, Guid userId)` metodu eklendi.
+  - [x] **Güvenlik:** `WHERE session_id = @sid AND user_id = @uid` IDOR engeli — yanlış sahiplikte 0 row + `false`.
+  - [x] ~~Cascade delete yoksa manuel sıralama~~ — **N/A**: Cascade zaten mevcut, tek `DELETE FROM chat_sessions` yeterli (atomik).
 
 #### 1.A.3 Service Katmanı
 
-- [ ] **[MODIFY]** [moodify-ai-app/Services/AuthService.cs](../moodify-ai-app/Services/AuthService.cs) (gerekirse) — Spotify token kayıt akışını yeni imzayla uyumla.
-- [ ] **[MODIFY]** [moodify-ai-app/Services/ChatService.cs](../moodify-ai-app/Services/ChatService.cs)
-  - [ ] `bool DeleteChatSession(Guid sessionId, Guid userId)` metodunu ekle. Repository'i çağırır, başarısızsa NLog ile `Warn` seviyesinde loglar.
-  - [ ] Aktif oturum silindiğinde frontend'in başka bir oturuma yönlenmesi için return değeri açık olmalı.
-- [ ] **[MODIFY]** [moodify-ai-app/Services/AiService.cs](../moodify-ai-app/Services/AiService.cs)
-  - [ ] Sistem prompt'una **zorunlu alan** ekle:
-    > "Müzik listesi önerirken JSON çıktısına `"mood_theme"` alanını mutlaka ekle. İzin verilen değerler: `energy`, `calm`, `focus`, `sad`, `default`. Başka değer döndürme."
-  - [ ] `ChatActionPayload` DTO'suna `string MoodTheme` alanı ekle (action_data JSONB içinde saklanacak).
+- [x] **[MODIFY]** [moodify-ai-app/Services/SpotifyService.cs](../moodify-ai-app/Services/SpotifyService.cs) — `UpdateSpotifyTokens` 5 parametreli imzaya genişletildi; `GetSpotifyStatus` artık full `SpotifyUserStatus` POCO'su döner (eski tuple kaldırıldı, tek tüketici SpotifyController güncellendi).
+  > _Not: `AuthService.cs` Spotify token akışına dokunmuyor (akış SpotifyCallbackHandler → SpotifyService üzerinden); değişiklik gerekmedi._
+- [x] **[MODIFY]** [moodify-ai-app/Services/ChatService.cs](../moodify-ai-app/Services/ChatService.cs)
+  - [x] `bool DeleteChatSession(Guid sessionId, Guid userId)` eklendi. Ownership false → `UnauthorizedAccessException`; 0 row → `Warn` log + `false`.
+  - [x] Return değeri controller tarafından 404'e map'leniyor (frontend boş ekran/diğer oturum yönlendirmesi yapabilir).
+- [x] **[MODIFY]** [moodify-ai-app/Services/AiService.cs](../moodify-ai-app/Services/AiService.cs)
+  - [x] Sistem prompt'una `mood_theme` zorunlu alan kuralı eklendi (`energy/calm/focus/sad/default`, başka değer DÖNDÜRME).
+  - [x] ~~`ChatActionPayload` DTO'suna `MoodTheme` alanı ekle~~ — **N/A**: Proje `action_data` için statik DTO kullanmıyor (Newtonsoft `dynamic` üzerinden passthrough yapılıyor). Yeni alan otomatik olarak frontend'e iletiliyor.
 
 #### 1.A.4 Controller (API) Katmanı
 
-- [ ] **[MODIFY]** [moodify-ai-app/Controllers/SpotifyCallbackHandler.ashx.cs](../moodify-ai-app/Controllers/SpotifyCallbackHandler.ashx.cs)
-  - [ ] Spotify `/me` endpoint'ten gelen `display_name` ve `images[0].url` (yoksa `null`) değerlerini çek.
-  - [ ] `UpdateSpotifyTokens(...)` çağrısına yeni parametreleri ekle.
-- [ ] **[MODIFY]** [moodify-ai-app/Controllers/SpotifyController.ashx.cs](../moodify-ai-app/Controllers/SpotifyController.ashx.cs)
-  - [ ] `/api/spotify/status` yanıtına `spotifyDisplayName` ve `spotifyAvatarUrl` alanlarını ekle.
-- [ ] **[MODIFY]** [moodify-ai-app/Controllers/ChatController.ashx.cs](../moodify-ai-app/Controllers/ChatController.ashx.cs)
-  - [ ] `POST /api/chat/delete` endpoint'i:
-    - Auth zorunlu (`AuthHelper.GetCurrentUser`).
-    - Body: `{ "sessionId": "<uuid>" }`.
-    - Başarılı: `200 { ok: true }`.
-    - Yetkisiz: `403`.
-    - Bulunamadı: `404`.
-  - [ ] Rate limit: kullanıcı başına 30/60sn (silme spam'ini önle).
-- [ ] **[MODIFY]** [moodify-ai-app/App_Start/RouteConfig.cs](../moodify-ai-app/App_Start/RouteConfig.cs) — yeni rotaları kaydet.
+- [x] **[MODIFY]** [moodify-ai-app/Controllers/SpotifyCallbackHandler.ashx.cs](../moodify-ai-app/Controllers/SpotifyCallbackHandler.ashx.cs)
+  - [x] Spotify `/me` profil yanıtından `DisplayName` ve `Images[0].Url` (yoksa `null`) alınıyor.
+  - [x] `UpdateSpotifyTokens(...)` çağrısı yeni 5 parametreli imzaya geçirildi.
+- [x] **[MODIFY]** [moodify-ai-app/Controllers/SpotifyController.ashx.cs](../moodify-ai-app/Controllers/SpotifyController.ashx.cs)
+  - [x] `/api/spotify/status` yanıtına `spotifyDisplayName` ve `spotifyAvatarUrl` alanları eklendi.
+- [x] **[MODIFY]** [moodify-ai-app/Controllers/ChatController.ashx.cs](../moodify-ai-app/Controllers/ChatController.ashx.cs)
+  - [x] `POST /api/chat/delete` endpoint'i (`HandleDeleteSession` + `ChatDeleteRequestDto`):
+    - 401 (auth yok), 400 (geçersiz body), 403 (başkasının session'ı), 404 (bulunamadı), 200 `{ ok: true }` (başarılı).
+  - [x] Rate limit: `chat_delete_{userId}` anahtarıyla 30/60sn.
+- [x] **[MODIFY]** [moodify-ai-app/App_Start/RouteConfig.cs](../moodify-ai-app/App_Start/RouteConfig.cs) — `api/chat/delete` route'u ChatController.ashx'e bağlandı.
 
-#### 1.A.5 Backend Kabul Kriterleri (Aşama 1)
+#### 1.A.5 Backend Kabul Kriterleri (Aşama 1) — ⏳ Manuel test bekliyor
 
-- [ ] Tüm yeni endpoint'ler Postman koleksiyonunda test edildi.
-- [ ] `/api/spotify/status` response içinde yeni alanlar mevcut.
-- [ ] Başka bir kullanıcının oturumunu silme denemesi `403` döner.
-- [ ] NLog dosyalarında stack trace olmadan başarılı silme `Info` logu görünür.
+- [ ] Tüm yeni endpoint'ler Postman koleksiyonunda test edilecek.
+- [ ] `/api/spotify/status` response içinde `spotifyDisplayName` ve `spotifyAvatarUrl` alanlarının döndüğü doğrulanacak (Spotify re-authorize sonrası).
+- [ ] Başka bir kullanıcının oturumunu silme denemesi `403` dönüyor.
+- [ ] NLog dosyalarında başarılı silme `Info` logu (`Chat session deleted. userId=..., sessionId=...`) görünüyor.
 
 ---
 

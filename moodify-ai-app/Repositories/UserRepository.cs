@@ -121,7 +121,14 @@ namespace moodify_ai_app.Repositories
             try
             {
                 connection = DbConnectionHelper.OpenConnection();
-                string query = "SELECT spotify_user_id, spotify_refresh_token, username FROM users WHERE user_id = @userId";
+                string query = @"
+                    SELECT spotify_user_id,
+                           spotify_refresh_token,
+                           username,
+                           spotify_display_name,
+                           spotify_avatar_url
+                    FROM users
+                    WHERE user_id = @userId";
                 using (var command = new NpgsqlCommand(query, connection))
                 {
                     command.Parameters.AddWithValue("@userId", userId);
@@ -130,9 +137,11 @@ namespace moodify_ai_app.Repositories
                         if (reader.Read())
                         {
                             return new SpotifyUserStatus {
-                                SpotifyUsername = reader.IsDBNull(0) ? null : reader.GetString(0),
-                                RefreshToken = reader.IsDBNull(1) ? null : reader.GetString(1),
-                                Username = reader.IsDBNull(2) ? null : reader.GetString(2)
+                                SpotifyUsername    = reader.IsDBNull(0) ? null : reader.GetString(0),
+                                RefreshToken       = reader.IsDBNull(1) ? null : reader.GetString(1),
+                                Username           = reader.IsDBNull(2) ? null : reader.GetString(2),
+                                SpotifyDisplayName = reader.IsDBNull(3) ? null : reader.GetString(3),
+                                SpotifyAvatarUrl   = reader.IsDBNull(4) ? null : reader.GetString(4)
                             };
                         }
                     }
@@ -160,22 +169,28 @@ namespace moodify_ai_app.Repositories
             finally { DbConnectionHelper.SafeClose(connection); }
         }
 
-        public bool UpdateSpotifyTokens(Guid userId, string spotifyUserId, string refreshToken)
+        public bool UpdateSpotifyTokens(Guid userId, string spotifyUserId, string refreshToken, string displayName, string avatarUrl)
         {
             NpgsqlConnection connection = null;
             try
             {
                 connection = DbConnectionHelper.OpenConnection();
+                // COALESCE on profile fields: if the caller passes null we keep the
+                // existing value (e.g. user re-authorizes but Spotify omits the avatar).
                 string query = @"
-                    UPDATE users 
-                    SET spotify_user_id = @sid, 
-                        spotify_refresh_token = @token
+                    UPDATE users
+                    SET spotify_user_id       = @sid,
+                        spotify_refresh_token = @token,
+                        spotify_display_name  = COALESCE(@displayName, spotify_display_name),
+                        spotify_avatar_url    = COALESCE(@avatarUrl,   spotify_avatar_url)
                     WHERE user_id = @userId";
                 using (var command = new NpgsqlCommand(query, connection))
                 {
                     command.Parameters.AddWithValue("@userId", userId);
-                    command.Parameters.AddWithValue("@sid", string.IsNullOrEmpty(spotifyUserId) ? (object)DBNull.Value : spotifyUserId);
+                    command.Parameters.AddWithValue("@sid",   string.IsNullOrEmpty(spotifyUserId) ? (object)DBNull.Value : spotifyUserId);
                     command.Parameters.AddWithValue("@token", string.IsNullOrEmpty(refreshToken) ? (object)DBNull.Value : refreshToken);
+                    command.Parameters.AddWithValue("@displayName", string.IsNullOrEmpty(displayName) ? (object)DBNull.Value : displayName);
+                    command.Parameters.AddWithValue("@avatarUrl",   string.IsNullOrEmpty(avatarUrl)   ? (object)DBNull.Value : avatarUrl);
                     return command.ExecuteNonQuery() > 0;
                 }
             }
@@ -191,5 +206,7 @@ namespace moodify_ai_app.Repositories
         public bool IsConnected => !string.IsNullOrEmpty(RefreshToken);
         public string AccessToken { get; set; }
         public string Username { get; set; }
+        public string SpotifyDisplayName { get; set; }
+        public string SpotifyAvatarUrl { get; set; }
     }
 }

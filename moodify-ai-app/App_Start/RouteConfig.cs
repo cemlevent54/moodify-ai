@@ -64,6 +64,8 @@ namespace moodify_ai_app
             routes.Add(new Route("api/chat/session-playlist", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
             // POST /api/chat/execute-action
             routes.Add(new Route("api/chat/execute-action", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
+            // POST /api/chat/delete
+            routes.Add(new Route("api/chat/delete", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
 
             // --- SPOTIFY OAUTH ---
             routes.Add(new Route("api/spotify/authorize", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));

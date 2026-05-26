@@ -116,8 +116,10 @@ namespace moodify_ai_app.Controllers
             var status = _spotifyService.GetSpotifyStatus(user.UserId);
             context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new
             {
-                isConnected = status.IsConnected,
-                spotifyUsername = status.SpotifyUsername
+                isConnected        = status.IsConnected,
+                spotifyUsername    = status.SpotifyUsername,
+                spotifyDisplayName = status.SpotifyDisplayName,
+                spotifyAvatarUrl   = status.SpotifyAvatarUrl
             })));
         }
 

@@ -26,6 +26,11 @@ namespace moodify_ai_app.Controllers
         public Guid UserId { get; set; }
     }
 
+    public class ChatDeleteRequestDto
+    {
+        public Guid SessionId { get; set; }
+    }
+
     public class ChatController : HttpTaskAsyncHandler
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
@@ -86,6 +91,10 @@ namespace moodify_ai_app.Controllers
                 else if (path.EndsWith("/api/chat/execute-action"))
                 {
                     await HandleExecuteAction(context, requestBody);
+                }
+                else if (path.EndsWith("/api/chat/delete"))
+                {
+                    await HandleDeleteSession(context, requestBody);
                 }
                 else
                 {
@@ -401,6 +410,73 @@ namespace moodify_ai_app.Controllers
             {
                 _logger.Error(ex, "Error executing Spotify action");
                 WriteResponse(context, ApiResponse<object>.CreateError("Çalma listesi oluşturulurken beklenmeyen bir hata oluştu."));
+            }
+        }
+
+        private async Task HandleDeleteSession(HttpContext context, string requestBody)
+        {
+            try
+            {
+                var authHelper = new AuthHelper(context);
+                var user = authHelper.GetCurrentUser();
+                if (user == null)
+                {
+                    context.Response.StatusCode = 401;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Kimlik doğrulama başarısız. Lütfen tekrar giriş yapın."));
+                    return;
+                }
+
+                // Rate limit: 30 silme / 60sn — UI'dan toplu silme spam'ini engeller,
+                // normal kullanıcı için fazlasıyla yeterli.
+                if (RateLimiter.IsLimitExceeded($"chat_delete_{user.UserId}", 30, 60))
+                {
+                    context.Response.StatusCode = 429;
+                    context.Response.Headers.Add("Retry-After", "60");
+                    WriteResponse(context, ApiResponse<object>.CreateError("Çok hızlı silme isteği gönderiyorsunuz. Lütfen biraz bekleyip tekrar deneyiniz."));
+                    return;
+                }
+
+                ChatDeleteRequestDto dto;
+                try { dto = JsonConvert.DeserializeObject<ChatDeleteRequestDto>(requestBody ?? ""); }
+                catch { dto = null; }
+
+                if (dto == null || dto.SessionId == Guid.Empty)
+                {
+                    context.Response.StatusCode = 400;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Geçerli bir sessionId gönderilmelidir."));
+                    return;
+                }
+
+                var chatService = new ChatService();
+                bool deleted;
+                try
+                {
+                    deleted = chatService.DeleteChatSession(dto.SessionId, user.UserId);
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    context.Response.StatusCode = 403;
+                    WriteResponse(context, ApiResponse<object>.CreateError(ex.Message));
+                    return;
+                }
+
+                if (!deleted)
+                {
+                    context.Response.StatusCode = 404;
+                    WriteResponse(context, ApiResponse<object>.CreateError("Sohbet oturumu bulunamadı."));
+                    return;
+                }
+
+                _logger.Info($"Chat session deleted. userId={user.UserId}, sessionId={dto.SessionId}");
+                WriteResponse(context, ApiResponse<object>.CreateSuccess(new { ok = true }, "Sohbet oturumu silindi."));
+                await Task.CompletedTask;
+            }
+            catch (Exception ex)
+            {
+                string correlationId = Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
+                _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Unexpected error while deleting chat session.");
+                context.Response.StatusCode = 500;
+                WriteResponse(context, ApiResponse<object>.CreateError($"Sohbet silinirken beklenmeyen bir hata oluştu. (Hata Kodu: {correlationId})"));
             }
         }
 
