@@ -18,6 +18,8 @@ namespace moodify_ai_app.Controllers
 
         public override async Task ProcessRequestAsync(HttpContext context)
         {
+            // CC.4 — issue/echo X-Request-Id for correlation across server + client logs.
+            string requestId = RequestContext.EnsureRequestId(context);
             try
             {
                 string path = context.Request.Path.ToLower();
@@ -66,7 +68,7 @@ namespace moodify_ai_app.Controllers
             }
             catch (Exception ex)
             {
-                string correlationId = Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
+                string correlationId = requestId ?? Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
                 context.Response.ContentType = "application/json";
                 if (ex is Npgsql.NpgsqlException || ex is TimeoutException)
                 {

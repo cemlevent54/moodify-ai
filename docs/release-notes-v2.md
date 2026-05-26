@@ -1,9 +1,7 @@
 # Moodify AI — v2.0 (Premium Upgrade) Sürüm Notları
 
-> **Durum:** 🟡 Geliştirme aşamasında (iskelet)
-> Bu doküman, v2.0 sürümüne giden yolda biriken değişiklikleri takip eder.
-> Her aşama (Phase 1/2/3) tamamlandığında ilgili bölüm güncellenir, sürüm
-> taglendiğinde "Yayınlandı" durumuna geçer.
+> **Durum:** 🟢 Kod tamamlandı (manuel doğrulama + DB migration bekliyor)
+> Phase 0 → Phase 3 + Cross-Cutting tüm kod görevleri merge edildi. Sürüm tag'i atılmadan önce kullanıcı manuel testleri yapacak.
 
 ---
 
@@ -65,17 +63,116 @@ Sürüm tagi atılmadan önce çalıştırılacak migration'lar:
 - `docs/architecture.md`, `docs/api.md`, `docs/release-notes-v2.md` iskeletleri eklendi.
 - `docs/install.md` v2.0 env değişkenleri için güncellendi.
 
-### Aşama 1 — UI/UX Hızlı Kazanımlar ⏳
+### Aşama 1 — UI/UX Hızlı Kazanımlar ✅
 
-> _Henüz başlanmadı._
+**Backend** _(`80d05fe feat(phase-1-backend)`)_
 
-### Aşama 2 — Şarkı Düzenleme & Custom Cover Art ⏳
+- Migration `006_add_spotify_profile_fields.sql` — `users.spotify_avatar_url`, `users.spotify_display_name` (idempotent).
+- `UserRepository.UpdateSpotifyTokens(...)` 5 parametreli imzaya genişledi; `GetSpotifyStatus` yeni alanları döner; `COALESCE(@val, current)` sayesinde null geçerse mevcut değer korunuyor.
+- `ChatRepository.DeleteSession(sessionId, userId)` — IDOR guard'lı (`WHERE session_id=@sid AND user_id=@uid`); cascade Migration 001'de mevcut.
+- `ChatService.DeleteChatSession` — ownership false → `UnauthorizedAccessException`, 0 row → Warn log.
+- `AiService` system prompt'una **`mood_theme`** zorunlu alan eklendi (`energy / calm / focus / sad / default`).
+- `POST /api/chat/delete` endpoint'i (rate limit 30/60sn) + route.
+- `/api/spotify/status` yanıtına `spotifyDisplayName + spotifyAvatarUrl` eklendi.
 
-> _Henüz başlanmadı._
+**Frontend** _(`50083f4`, `7d67d02 feat(phase-1-frontend)`)_
 
-### Aşama 3 — Web Playback SDK & Sosyal Paylaşım ⏳
+- Tasarım sistemi sabitleri `global.css` `:root`'a eklendi (mood backgrounds, glassmorphism tokens, `--transition-theme`).
+- `chat-style.css` mood theme sınıfları, mood badge chip'leri, shimmer skeleton, hover-reveal session delete, custom confirm modal.
+- `chat.js`:
+  - `applyMoodTheme(theme)` + `extractMoodTheme(actionData)`.
+  - `renderMoodBadges()` — 4 quick-mode chip (🔥 Enerji / 🌧️ Yağmurlu / 🎧 Odak / 🌙 Gece).
+  - Sidebar avatar/display name senkronizasyonu (`loadSpotifyProfile`).
+  - Session delete custom confirm modal + `POST /api/chat/delete`.
+  - `loadSessions` ve `loadChatByUrl` skeleton tetikleyicileri.
+- ASCX güncellemeleri: `Sidebar.ascx` avatar slot'ları, `ChatArea.ascx` `#moodBadgesContainer`.
 
-> _Henüz başlanmadı._
+### Aşama 2 — Şarkı Düzenleme & Custom Cover Art ✅
+
+**Backend** _(`9abfb8b feat(phase-2-backend)`)_
+
+- Yeni DTO'lar: `DTOs/Spotify/SpotifyTrack`, `DTOs/Spotify/SpotifySearchResponse`.
+- `SpotifyService`:
+  - `SearchTracksMultiAsync(accessToken, q, limit)` — Spotify `/v1/search` → POCO list, 401/non-success Warn loglu, limit 1–20 clamped.
+  - `SearchTracksMultiForUserAsync(userId, ...)` — token refresh sarmalayıcısı.
+  - `UploadPlaylistCoverImageAsync(...)` — `PUT /v1/playlists/{id}/images`, 256 KB Base64 üst sınırı.
+  - `GenerateAbstractCoverImage(playlistName, themeName)` — GDI+ 500×500 JPEG q=85, deterministik şekiller + ellipsis-trim'li bold playlist ismi + watermark.
+- `ChatService.TryUploadCustomCoverAsync` — best-effort; hatalar `Warn` loglu, save akışını bozmaz; sadece **yeni** playlist'lerde çalışır.
+- `GET /api/spotify/search` endpoint'i (rate limit 30/60sn) + route.
+- `EnvReader.CoverArtFontFamily` (default `Segoe UI`) ve `SpotifyPlaybackScopes` eklendi.
+
+**Frontend** _(`2bfe332 feat(phase-2-frontend)`)_
+
+- Prep dialog'da düzenlenebilir matched-track liste:
+  - Her satıra hover-reveal `.remove-track` butonu (toggle remove/undo).
+  - Satır click → `openSearchPopover()` (glassmorphic, 300ms debounce, klavye nav, auto-flip).
+  - `editingTracks` modeli final URI listesini `/api/spotify/save-playlist`'a gönderiyor.
+
+### Aşama 3 — Web Playback SDK & Sosyal Paylaşım ✅
+
+**Backend** _(`bbad39c feat(phase-3-backend)`)_
+
+- `SpotifyService.GetValidAccessTokenWithExpiryAsync` — refresh flow'unu sarmalayıp `(token, expiresIn)` döner.
+- `GET /api/spotify/token` endpoint'i — auth + connected check + 20/60sn rate limit, **token loglanmaz** (yalnızca `userId + expiresIn`).
+- `POST /api/chat/regenerate` endpoint'i — SSE pipeline, 5sn idempotency (`ConcurrentDictionary<Guid, DateTime>` → 409), 10/60sn rate limit.
+- `ChatService.RegenerateAiMessageAsync` — ownership + sender_type check → drafts delete → message delete → `AiService.GetAiStreamResponseAsync(..., regenerateHint:true)` → post-stream processing.
+- `ChatRepository` yeni metodları: `GetMessageInfo`, `GetLastUserMessageBefore`, `DeleteMessage`, `DeleteDraftsForMessage`. `GetSessionMessagesFull` artık `message_id` döner.
+- `AiService` — `regenerateHint` bayrağı system prompt'a "önceki öneriden farklı şarkılar seç" hint'i ekler.
+- `HandlePostStreamProcessingAsync` tüm dallarda `aiMessageId` döner; `/send` + `/regenerate` done frame'leri `messageId`'i client'a iletir.
+
+**Frontend** _(`c3e9275 feat(phase-3-frontend)`)_
+
+- `playlist-panel.js`:
+  - `loadSpotifySdk()` lazy load (kayıtlı playlist render edildiğinde).
+  - `fetchSpotifyToken()` her `getOAuthToken` çağrısında re-fetch.
+  - `mountWebPlayer()` — `new Spotify.Player({...})`, ready / not_ready / state_changed / authentication_error / initialization_error / account_error listener'ları.
+  - Custom controls: Play/Pause, Next, Prev, click-to-seek progress, volume slider, 1s state poll.
+  - İlk Play tıklamasında `PUT /me/player/play?device_id=` ile playlist transfer (800ms throttled).
+  - Fallback iframe: SDK script load fail, token 403/429, account_error, authentication_error, init error.
+- `chat.js`:
+  - `attachAiMessageActions(bubble)` — her AI mesajına 🔄 Regenerate + 📤 Paylaş butonları.
+  - `handleRegenerateClick` + `processRegenerateStream` — SSE stream re-bind, 409 handling, chain regenerate destekli.
+  - Bubble `data-messageId` attribute history endpoint + send done frame ile dolduruluyor.
+- Yeni script `Scripts/social-card.js` → `window.openMoodifyShareCard({moodTheme, playlistName, tracks, playlistUrl})`:
+  - Lazy html2canvas yüklemesi.
+  - 1080×1350 (4:5) sanal canvas, mood gradient + "Moodify AI" wordmark + ilk 5 şarkı.
+  - `html2canvas({ scale: 2 })` ile 2160×2700 Retina export.
+  - PNG download + `navigator.clipboard.writeText(playlistUrl)`.
+- CSS: `chat-style.css` msg-actions, share modal/preview, web player + fallback note.
+
+### Cross-Cutting (CC.1, 3, 4, 5) ✅
+
+**Erişilebilirlik (CC.1)**
+
+- Tüm yeni butonlar `aria-label`'lı (mood badges, session delete, web player kontrolleri, regenerate, share, remove-track, share modal close, search popover).
+- `ChatArea.ascx` → `<main aria-label="...">`, `Sidebar.ascx` → `<nav aria-label="...">`, `PlaylistPanel.ascx` → `<aside aria-label="...">`.
+- Chat container `role="log"` + `aria-live="polite"` — yeni mesajlar screen reader'a iletilir.
+- `#send-btn` span `role="button" tabindex="0"` + keyboard handler (Enter/Space).
+- Mood badges container `role="group" aria-label="Hızlı mod önerileri"`.
+
+**Güvenlik (CC.3)**
+
+- `Web.config` → `system.webServer/httpProtocol/customHeaders`:
+  - `Content-Security-Policy` (Spotify CDN + cdnjs allowlist, SDK için `'unsafe-eval'`, websocket için `wss://*.spotify.com`).
+  - `Referrer-Policy: strict-origin-when-cross-origin`.
+  - `X-Content-Type-Options: nosniff`.
+  - `X-Frame-Options: SAMEORIGIN`.
+  - `Permissions-Policy: geolocation=(), microphone=(), camera=(), interest-cohort=()`.
+- Token logging audit: `_logger.Info($"Token issued for user {userId} (expiresIn={expiresIn}s)")` — token string hiçbir log'da yer almıyor.
+- Yeni endpoint'lerin tamamı rate-limit'li (CC.3 özet tablosu için bkz. [api.md § 5](api.md#5-genel-hata-sözleşmesi)).
+
+**Loglama & Correlation (CC.4)**
+
+- Yeni infrastructure: `Infrastructure/RequestContext.cs` — `EnsureRequestId(context)` her ASHX `ProcessRequestAsync` başında çağrılıyor; `X-Request-Id` header'ını okur (yoksa 12-char hex üretir), response'a echo eder, `HttpContext.Items`'a saklar.
+- Exception handler'lar `correlationId` olarak bu id'yi kullanıyor — client'a dönen "(Hata Kodu: ...)" ile NLog satırı birebir eşleşiyor.
+- Frontend `installMoodifyFetchInterceptor` — her same-origin fetch'e `X-Request-Id` ekler (crypto.randomUUID fallback'li).
+- Tüm yeni endpoint'lerde `NLog.Info` (başarı) + `Warn`/`Error` (hata) zaten mevcuttu; CC.4 ile correlation id eklendi.
+
+**Dokümantasyon (CC.5)**
+
+- [docs/api.md](api.md) — Aşama 2/3 endpoint'leri gerçek payload + response şemasıyla; SSE done frame şeması; rate limit özet tablosu; CSP başlığı.
+- [docs/architecture.md](architecture.md) — 4 ASCII akış diyagramı (mood theme yayılımı, custom cover, SDK token rotation, regenerate); v2.0 bileşen listesi finalize.
+- Bu sürüm notu — her aşamadan commit-bazlı özet.
 
 ---
 

@@ -1,3 +1,44 @@
+// ===== CC.4 — Frontend correlation id =====
+// Attach X-Request-Id to every same-origin fetch so the server can log it.
+// Runs immediately at script-load (before any fetch) and is idempotent.
+(function installMoodifyFetchInterceptor() {
+    if (typeof window === "undefined" || typeof window.fetch !== "function") return;
+    if (window.__moodifyFetchPatched) return;
+    window.__moodifyFetchPatched = true;
+
+    const HEADER = "X-Request-Id";
+    const newRequestId = () => {
+        if (window.crypto && typeof window.crypto.randomUUID === "function") {
+            return window.crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
+        }
+        return Math.random().toString(16).slice(2, 14).toUpperCase();
+    };
+    const isSameOrigin = (url) => {
+        try {
+            const u = new URL(url, window.location.origin);
+            return u.origin === window.location.origin;
+        } catch { return true; /* relative paths */ }
+    };
+
+    const original = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+        try {
+            const url = typeof input === "string" ? input : (input && input.url) || "";
+            if (!isSameOrigin(url)) return original(input, init);
+
+            init = init || {};
+            const headers = new Headers(init.headers || (typeof input !== "string" ? input.headers : undefined));
+            if (!headers.has(HEADER)) {
+                headers.set(HEADER, newRequestId());
+            }
+            init.headers = headers;
+            return original(input, init);
+        } catch {
+            return original(input, init);
+        }
+    };
+})();
+
 document.addEventListener('DOMContentLoaded', () => {
     // --- AUTH GUARD ---
     const authDataStr = localStorage.getItem("moodify_auth");
@@ -598,6 +639,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (sendButton) {
         sendButton.addEventListener("click", handleOutgoingChat);
+        // a11y: span#send-btn carries role="button" + tabindex="0"; wire keyboard activation
+        sendButton.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleOutgoingChat();
+            }
+        });
     }
 
     if (newChatBtn) {

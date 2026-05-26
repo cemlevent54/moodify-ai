@@ -48,6 +48,9 @@ namespace moodify_ai_app.Controllers
 
         public override async Task ProcessRequestAsync(HttpContext context)
         {
+            // CC.4 — issue/echo X-Request-Id so frontend, server logs, and downstream
+            // services share a single correlation id per request.
+            string requestId = RequestContext.EnsureRequestId(context);
             try
             {
                 context.Response.ContentType = "application/json; charset=utf-8";
@@ -116,7 +119,8 @@ namespace moodify_ai_app.Controllers
             }
             catch (Exception ex)
             {
-                string correlationId = Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
+                // Prefer the per-request id so logs + client error codes match
+                string correlationId = requestId ?? Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
                 if (ex is Npgsql.NpgsqlException || ex is TimeoutException)
                 {
                     _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Database connection or query failed in ChatController.");

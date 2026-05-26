@@ -17,6 +17,8 @@ namespace moodify_ai_app.Controllers
 
         public void ProcessRequest(HttpContext context)
         {
+            // CC.4 — issue/echo X-Request-Id for correlation across server + client logs.
+            string requestId = RequestContext.EnsureRequestId(context);
             try
             {
                 context.Response.ContentType = "application/json; charset=utf-8";
@@ -60,7 +62,7 @@ namespace moodify_ai_app.Controllers
             }
             catch (Exception ex)
             {
-                string correlationId = Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
+                string correlationId = requestId ?? Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
                 if (ex is Npgsql.NpgsqlException || ex is TimeoutException)
                 {
                     _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Database connection or query failed in AuthController.");
