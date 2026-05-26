@@ -154,13 +154,170 @@ document.addEventListener('DOMContentLoaded', () => {
     const chatInput = document.querySelector("#chat-input");
     const sendButton = document.querySelector("#send-btn");
     const chatContainer = document.querySelector(".chat-container");
+    const chatArea = document.querySelector(".chat-area");
     const sidebarChatList = document.querySelector("#sidebar-chat-list");
     const newChatBtn = document.querySelector("#new-chat-btn");
     const logoutBtn = document.querySelector("#logout-btn");
     const sidebarUsername = document.querySelector("#sidebar-username");
-    
+    const sidebarUserName = document.querySelector("#sidebarUserName");
+    const sidebarUserAvatar = document.querySelector("#sidebarUserAvatar");
+    const sidebarUserAvatarFallback = document.querySelector("#sidebarUserAvatarFallback");
+
     let currentChatId = null;
     let sessionPlaylist = null; // { name, url, id } — session's Spotify playlist if one exists
+
+    // ===== Phase 1.B.2 — Dynamic Mood Theme =====
+    const VALID_THEMES = ["energy", "calm", "focus", "sad", "default"];
+
+    function applyMoodTheme(theme) {
+        if (!chatArea) return;
+        const safe = VALID_THEMES.includes(theme) ? theme : "default";
+        VALID_THEMES.forEach(t => chatArea.classList.remove(`theme-${t}`));
+        chatArea.classList.add(`theme-${safe}`);
+    }
+
+    function extractMoodTheme(actionData) {
+        if (!actionData) return null;
+        return actionData.mood_theme || actionData.moodTheme || actionData.MoodTheme || null;
+    }
+
+    // ===== Phase 1.B.2 — Mood Badges =====
+    const MOOD_BADGES = [
+        { emoji: "🔥", label: "Enerji Patlaması",  prompt: "Bana enerji veren bir playlist yap" },
+        { emoji: "🌧️", label: "Yağmurlu Pazar",    prompt: "Sakin, melankolik bir liste hazırla" },
+        { emoji: "🎧", label: "Derin Odaklanma",   prompt: "Çalışmak için odaklanma müzikleri öner" },
+        { emoji: "🌙", label: "Gece Yolculuğu",    prompt: "Gece sürüşü için sakin elektronik öner" }
+    ];
+
+    function renderMoodBadges() {
+        const container = document.querySelector("#moodBadgesContainer");
+        if (!container) return;
+        container.innerHTML = "";
+        MOOD_BADGES.forEach(b => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "mood-badge";
+            btn.setAttribute("aria-label", b.label);
+            btn.dataset.prompt = b.prompt;
+            btn.innerHTML = `<span class="mood-badge-emoji" aria-hidden="true">${b.emoji}</span><span class="mood-badge-label">${b.label}</span>`;
+            btn.addEventListener("click", () => {
+                if (!chatInput) return;
+                chatInput.value = b.prompt;
+                handleOutgoingChat();
+            });
+            container.appendChild(btn);
+        });
+    }
+
+    // ===== Phase 1.B.2 — Skeleton Loaders =====
+    function showSessionSkeletons(count = 6) {
+        if (!sidebarChatList) return;
+        sidebarChatList.innerHTML = "";
+        for (let i = 0; i < count; i++) {
+            const li = document.createElement("li");
+            li.className = "skeleton skeleton-session";
+            li.setAttribute("aria-hidden", "true");
+            sidebarChatList.appendChild(li);
+        }
+    }
+
+    function showMessageSkeletons(count = 3) {
+        if (!chatContainer) return;
+        chatContainer.innerHTML = "";
+        for (let i = 0; i < count; i++) {
+            const div = document.createElement("div");
+            div.className = "skeleton skeleton-bubble" + (i % 2 === 1 ? " me" : "");
+            div.setAttribute("aria-hidden", "true");
+            chatContainer.appendChild(div);
+        }
+    }
+
+    // ===== Phase 1.B.2 — Custom Confirm Modal =====
+    function showConfirmModal({ title, message, confirmLabel = "Sil", cancelLabel = "İptal", danger = true } = {}) {
+        return new Promise((resolve) => {
+            const backdrop = document.createElement("div");
+            backdrop.className = "moodify-modal-backdrop";
+            backdrop.setAttribute("role", "dialog");
+            backdrop.setAttribute("aria-modal", "true");
+
+            const modal = document.createElement("div");
+            modal.className = "moodify-modal";
+            modal.innerHTML = `
+                <h3>${title || "Emin misiniz?"}</h3>
+                <p>${message || "Bu işlem geri alınamaz."}</p>
+                <div class="moodify-modal-actions">
+                    <button type="button" class="btn cancel">${cancelLabel}</button>
+                    <button type="button" class="btn ${danger ? "danger" : "primary"} confirm-btn">${confirmLabel}</button>
+                </div>
+            `;
+            backdrop.appendChild(modal);
+            document.body.appendChild(backdrop);
+
+            function close(result) {
+                backdrop.remove();
+                document.removeEventListener("keydown", onKey);
+                resolve(result);
+            }
+            function onKey(e) {
+                if (e.key === "Escape") close(false);
+                if (e.key === "Enter") close(true);
+            }
+
+            modal.querySelector(".cancel").addEventListener("click", () => close(false));
+            modal.querySelector(".confirm-btn").addEventListener("click", () => close(true));
+            backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(false); });
+            document.addEventListener("keydown", onKey);
+
+            const confirmBtn = modal.querySelector(".confirm-btn");
+            if (confirmBtn) confirmBtn.focus();
+        });
+    }
+
+    // ===== Phase 1.B.2 — Spotify Profile Sync =====
+    async function loadSpotifyProfile() {
+        try {
+            const res = await fetch("/api/spotify/status", {
+                headers: { "Authorization": `Bearer ${authData.accessToken}` }
+            });
+            if (!res.ok) return;
+            const result = await res.json();
+            const data = result.data === undefined ? result.Data : result.data;
+            if (!data) return;
+
+            const displayName = data.spotifyDisplayName || data.SpotifyDisplayName;
+            const avatarUrl   = data.spotifyAvatarUrl   || data.SpotifyAvatarUrl;
+            const username    = data.spotifyUsername    || data.SpotifyUsername;
+            const isConnected = data.isConnected ?? data.IsConnected;
+
+            if (sidebarUserName) {
+                if (isConnected && displayName) {
+                    sidebarUserName.textContent = displayName;
+                } else if (isConnected && username) {
+                    sidebarUserName.textContent = username;
+                } else {
+                    sidebarUserName.textContent = (authData?.user?.username || authData?.username || "Kullanıcı");
+                }
+            }
+
+            if (sidebarUserAvatar && sidebarUserAvatarFallback) {
+                if (isConnected && avatarUrl) {
+                    sidebarUserAvatar.src = avatarUrl;
+                    sidebarUserAvatar.alt = displayName || username || "Spotify";
+                    sidebarUserAvatar.style.display = "";
+                    sidebarUserAvatarFallback.style.display = "none";
+                    sidebarUserAvatar.onerror = () => {
+                        sidebarUserAvatar.style.display = "none";
+                        sidebarUserAvatarFallback.style.display = "";
+                    };
+                } else {
+                    sidebarUserAvatar.style.display = "none";
+                    sidebarUserAvatarFallback.style.display = "";
+                }
+            }
+        } catch (e) {
+            console.debug("Spotify profile fetch skipped:", e);
+        }
+    }
 
     async function fetchAndCacheSessionPlaylist(sessionId) {
         if (!sessionId || sessionId === 'new-chat') { sessionPlaylist = null; return; }
@@ -205,7 +362,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (sidebarChatList) {
-        sidebarChatList.addEventListener("click", (e) => {
+        sidebarChatList.addEventListener("click", async (e) => {
+            const deleteBtn = e.target.closest('.session-delete-btn');
+            if (deleteBtn) {
+                e.preventDefault();
+                e.stopPropagation();
+                await handleSessionDelete(deleteBtn);
+                return;
+            }
             const link = e.target.closest('.history-link');
             if (link) {
                 e.preventDefault();
@@ -215,11 +379,77 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    async function handleSessionDelete(btn) {
+        const sessionId = btn.getAttribute('data-session-id');
+        const sessionTitle = btn.getAttribute('data-session-title') || "Bu sohbet";
+        if (!sessionId) return;
+
+        const confirmed = await showConfirmModal({
+            title: "Sohbeti silmek istediğine emin misin?",
+            message: `"${sessionTitle}" sohbeti ve tüm mesajları kalıcı olarak silinecek. Bu işlem geri alınamaz.`,
+            confirmLabel: "Evet, sil",
+            cancelLabel: "Vazgeç",
+            danger: true
+        });
+        if (!confirmed) return;
+
+        // Optimistic disable
+        btn.disabled = true;
+
+        try {
+            const res = await fetch('/api/chat/delete', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${authData.accessToken}`
+                },
+                body: JSON.stringify({ sessionId: sessionId })
+            });
+
+            if (res.status === 401) {
+                showSnackbar("Oturum süreniz dolmuş. Lütfen tekrar giriş yapın.", "error");
+                return;
+            }
+            if (res.status === 403) {
+                showSnackbar("Bu sohbeti silme yetkiniz yok.", "error");
+                return;
+            }
+            if (res.status === 404) {
+                showSnackbar("Sohbet zaten silinmiş olabilir.", "warning");
+            } else if (!res.ok) {
+                showSnackbar("Sohbet silinemedi. Lütfen tekrar deneyin.", "error");
+                btn.disabled = false;
+                return;
+            }
+
+            // Remove from DOM
+            const li = btn.closest('li');
+            if (li) li.remove();
+
+            // If active session was deleted, navigate away
+            if (currentChatId === sessionId) {
+                globalThis.history.pushState({}, "", "/chat/new-chat");
+                loadChatByUrl();
+            }
+
+            showSnackbar("Sohbet silindi.", "success");
+        } catch (err) {
+            console.error("Session delete failed:", err);
+            showSnackbar("Sohbet silinirken bir hata oluştu.", "error");
+            btn.disabled = false;
+        }
+    }
+
     if (sidebarUsername && authData.user) {
         sidebarUsername.textContent = authData.user.username;
     }
+    // Initial sidebar fallback name (overwritten by loadSpotifyProfile() if connected)
+    if (sidebarUserName && authData) {
+        sidebarUserName.textContent = authData.user?.username || authData.username || "Kullanıcı";
+    }
 
     loadSessions();
+    loadSpotifyProfile();
 
     document.addEventListener('playlistCreated', () => {
         if (currentChatId && currentChatId !== 'new-chat') {
@@ -233,6 +463,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function loadSessions(showAll = false) {
         if (!sidebarChatList) return;
+
+        // Show shimmer skeletons while we fetch
+        showSessionSkeletons(showAll ? 8 : 6);
 
         try {
             const url = showAll ? '/api/chat/sessions?limit=all' : '/api/chat/sessions?limit=10';
@@ -257,12 +490,18 @@ document.addEventListener('DOMContentLoaded', () => {
             data.forEach(session => {
                 const sId = session.sessionId || session.SessionId;
                 const sTitle = session.title || session.Title || "Sohbet";
+                const escapedTitle = sTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
                 const li = document.createElement("li");
+                li.className = "session-item";
+                li.dataset.sessionId = sId;
                 li.innerHTML = `
                     <a href="/chat/${sId}" class="history-link ${currentChatId === sId ? 'active' : ''}">
                         <span class="material-symbols-rounded">chat_bubble</span>
-                        <span class="chat-title">${sTitle}</span>
+                        <span class="chat-title">${escapedTitle}</span>
                     </a>
+                    <button type="button" class="session-delete-btn" aria-label="Sohbeti sil" title="Sohbeti sil" data-session-id="${sId}" data-session-title="${escapedTitle}">
+                        <span class="material-symbols-rounded">delete</span>
+                    </button>
                 `;
                 sidebarChatList.appendChild(li);
             });
@@ -661,21 +900,27 @@ document.addEventListener('DOMContentLoaded', () => {
     async function loadChatByUrl() {
         if (!chatContainer) return;
         const currentPath = globalThis.location.pathname;
-        chatContainer.innerHTML = "";
 
         if (currentPath.includes('/chat/new-chat') || currentPath === '/chat' || currentPath === '/chat/') {
             currentChatId = "new-chat";
             sessionPlaylist = null;
             setChatTitle(null);
+            applyMoodTheme('default');
             document.dispatchEvent(new CustomEvent('sessionChanged', { detail: { sessionId: null } }));
             chatContainer.innerHTML = `<div class="default-text">
+                <span class="material-symbols-rounded text-primary-spotify mb-3" style="font-size: 64px;">graphic_eq</span>
                 <h1>Moodify AI</h1>
                 <p>Müzik modunu anlat, senin için en iyisini bulayım.<br> Ne dinlemek istersin?</p>
+                <div id="moodBadgesContainer" class="mood-badges-container"></div>
             </div>`;
+            renderMoodBadges();
         } else {
             const pathParts = currentPath.split('/');
             const sessionId = pathParts.at(-1);
             currentChatId = sessionId;
+
+            // Show skeleton bubbles while messages load
+            showMessageSkeletons(3);
 
             try {
                 const response = await fetch(`/api/chat/messages?sessionId=${sessionId}`, {
@@ -694,6 +939,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     setChatTitle(title);
                     document.dispatchEvent(new CustomEvent('sessionChanged', { detail: { sessionId: sessionId } }));
                     fetchAndCacheSessionPlaylist(sessionId);
+
+                    // Clear skeletons before rendering real messages
+                    chatContainer.innerHTML = "";
+
+                    // Find the most recent AI mood_theme to restore the gradient
+                    let lastTheme = null;
+                    for (let i = messages.length - 1; i >= 0; i--) {
+                        const ad = messages[i].actionData || messages[i].ActionData;
+                        const t = extractMoodTheme(ad);
+                        if (t) { lastTheme = t; break; }
+                    }
+                    applyMoodTheme(lastTheme || 'default');
 
                     messages.forEach((msg, index) => {
                         const mRole = msg.role || msg.Role;
@@ -716,9 +973,13 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                     });
                     chatContainer.scrollTo(0, chatContainer.scrollHeight);
+                } else {
+                    // No data — clear skeletons
+                    chatContainer.innerHTML = "";
                 }
             } catch (error) {
                 console.error("Error loading chat history:", error);
+                chatContainer.innerHTML = "";
             }
         }
     }
@@ -798,6 +1059,11 @@ document.addEventListener('DOMContentLoaded', () => {
                                 }
                                 renderActionCard(data.actionData, aiMsgDiv);
                                 chatContainer.scrollTo(0, chatContainer.scrollHeight);
+
+                                // Apply dynamic mood theme if AI provided one
+                                const moodTheme = extractMoodTheme(data.actionData);
+                                if (moodTheme) applyMoodTheme(moodTheme);
+
                                 if (data.actionData.isExecuted && data.actionData.spotifyUrl) {
                                     document.dispatchEvent(new CustomEvent('playlistCreated'));
                                 }

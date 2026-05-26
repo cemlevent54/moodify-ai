@@ -19,6 +19,7 @@
             <span class="material-symbols-rounded text-primary-spotify mb-3" style="font-size: 64px;">graphic_eq</span>
             <h1>Moodify AI</h1>
             <p>Müzik modunu anlat, senin için en iyisini bulayım.<br> Ne dinlemek istersin?</p>
+            <div id="moodBadgesContainer" class="mood-badges-container"></div>
         </div>
     </div>
 

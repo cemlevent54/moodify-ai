@@ -155,37 +155,28 @@
 - [x] **[MODIFY]** [moodify-ai-app/styles/playlist-panel.css](../moodify-ai-app/styles/playlist-panel.css)
   - [x] `.playlist-panel` arka planı `rgba(0,0,0,0.85)` — mood gradient'i bastırmıyor.
 
-#### 1.B.2 JavaScript — `chat.js`
+#### 1.B.2 JavaScript — `chat.js` ✅ _(kod tamamlandı; tarayıcıda manuel doğrulama bekliyor)_
 
-- [ ] **[MODIFY]** [moodify-ai-app/Scripts/chat.js](../moodify-ai-app/Scripts/chat.js)
-  - [ ] **Hızlı Mod Rozetleri**
-    - [ ] DOM'un boş chat ekranına aşağıdaki 4 rozeti render eden `renderMoodBadges()` fonksiyonu ekle:
-      - 🔥 Enerji Patlaması → `"Bana enerji veren bir playlist yap"`
-      - 🌧️ Yağmurlu Pazar → `"Sakin, melankolik bir liste hazırla"`
-      - 🎧 Derin Odaklanma → `"Çalışmak için odaklanma müzikleri öner"`
-      - 🌙 Gece Yolculuğu → `"Gece sürüşü için sakin elektronik öner"`
-    - [ ] Rozet tıklaması → mesaj kutusunu doldur ve `sendMessage()` çağır.
-  - [ ] **Dinamik Tema Kontrolü**
-    - [ ] `applyMoodTheme(theme)` fonksiyonu: önce var olan `theme-*` sınıflarını sil, sonra `chat-area` elementine yenisini ekle.
-    - [ ] AI yanıtı parse edildikten sonra `action_data.mood_theme` varsa `applyMoodTheme(...)` çağrılır.
-    - [ ] Yeni oturuma geçişte `applyMoodTheme('default')` ile sıfırla.
-  - [ ] **Oturum Silme**
-    - [ ] `renderSessionList` içinde her item'a `<button class="delete-icon" data-id="…">🗑️</button>` enjekte et.
-    - [ ] Click handler: confirm modal (özel, native `confirm` değil) → `POST /api/chat/delete` → başarılıysa item'i DOM'dan kaldır → silinen aktif oturumsa ilk oturuma ya da boş ekrana yönlen.
-  - [ ] **Sidebar Profil Resmi**
-    - [ ] Sayfa init'inde `GET /api/spotify/status` çağır.
-    - [ ] Yanıttaki `spotifyAvatarUrl` ve `spotifyDisplayName` ile `.sidebar-footer .user-avatar` ve `.user-name` elementlerini güncelle.
-    - [ ] Yoksa default `assets/default-avatar.svg` ile fallback (oluşturulacaksa varlık ekle).
-  - [ ] **Skeleton Loader Tetikleyicileri**
-    - [ ] `loadSessions()` çağrısından önce sidebar'a 6 adet `.skeleton-session` bas, fetch sonrası kaldır.
-    - [ ] `loadMessages(sessionId)` çağrısı sırasında chat area'ya alternatif 3 `.skeleton-bubble` (sağ-sol-sağ) bas.
+- [x] **[MODIFY]** [moodify-ai-app/Scripts/chat.js](../moodify-ai-app/Scripts/chat.js)
+  - [x] **Hızlı Mod Rozetleri** — `renderMoodBadges()` 4 rozeti (🔥/🌧️/🎧/🌙) inject ediyor, click → `chatInput.value = prompt; handleOutgoingChat()`.
+  - [x] **Dinamik Tema Kontrolü** — `applyMoodTheme(theme)` `.chat-area` üzerindeki tüm `theme-*` sınıflarını silip yenisini ekliyor. `extractMoodTheme(actionData)` snake/camel/Pascal alanlardan birini yakalıyor.
+    - [x] AI stream `done` event'inde `action_data.mood_theme` → `applyMoodTheme(...)`.
+    - [x] `/chat/new-chat`'e geçişte `applyMoodTheme('default')`.
+    - [x] Oturum yüklenirken: en son AI mesajının `mood_theme`'i geri yükleniyor (mesaj geçmişi `actionData` içeriyor).
+  - [x] **Oturum Silme**
+    - [x] Her session item'ına `<button class="session-delete-btn">` enjekte ediliyor (hover-reveal).
+    - [x] Click → custom `showConfirmModal(...)` modalı (Esc/Enter klavye desteği, focus trap yok ama focus initial confirm butonunda) → `POST /api/chat/delete` (Bearer auth + session JSON body) → 401/403/404/200 ayrı işleniyor → DOM'dan kaldır → silinen aktif oturum ise `/chat/new-chat`'e yönlen.
+  - [x] **Sidebar Profil Resmi**
+    - [x] `loadSpotifyProfile()` init'te çağrılıyor — `/api/spotify/status` yanıtından `spotifyDisplayName` + `spotifyAvatarUrl`'i çekiyor.
+    - [x] Bağlı + avatar varsa `<img id="sidebarUserAvatar">`'a yazıyor; yoksa veya `onerror` ile fallback `account_circle` ikonuna düşüyor (yeni asset eklemeye gerek kalmadan).
+  - [x] **Skeleton Loader Tetikleyicileri**
+    - [x] `loadSessions()` çağrısı başında `showSessionSkeletons(6)` (showAll → 8), fetch sonrası gerçek liste ile replace.
+    - [x] `loadChatByUrl()` mevcut oturum yolunda `showMessageSkeletons(3)` (alternatif sağ-sol-sağ), fetch sonrası gerçek mesajlarla replace.
 
-#### 1.B.3 HTML / Razor (ASCX)
+#### 1.B.3 HTML / Razor (ASCX) ✅
 
-- [ ] **[MODIFY]** [moodify-ai-app/Components/Sidebar.ascx](../moodify-ai-app/Components/Sidebar.ascx)
-  - [ ] Footer alanında profil avatar `<img id="sidebarUserAvatar">` ve `<span id="sidebarUserName">` slot'ları olduğundan emin ol.
-- [ ] **[MODIFY]** [moodify-ai-app/Components/ChatArea.ascx](../moodify-ai-app/Components/ChatArea.ascx)
-  - [ ] Boş chat hero alanına `<div id="moodBadgesContainer"></div>` ekle.
+- [x] **[MODIFY]** [moodify-ai-app/Components/Sidebar.ascx](../moodify-ai-app/Components/Sidebar.ascx) — footer'da `<img id="sidebarUserAvatar">` + `<span id="sidebarUserAvatarFallback">` + `<span id="sidebarUserName">` eklendi (eski `#sidebar-username` legacy ID korundu).
+- [x] **[MODIFY]** [moodify-ai-app/Components/ChatArea.ascx](../moodify-ai-app/Components/ChatArea.ascx) — `default-text` hero'sunun içine `<div id="moodBadgesContainer">` eklendi.
 
 #### 1.B.4 Frontend Kabul Kriterleri (Aşama 1)
 

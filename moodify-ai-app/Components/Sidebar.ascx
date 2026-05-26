@@ -15,8 +15,13 @@
     </div>
     <div class="sidebar-footer">
         <div class="user-info">
-            <span class="material-symbols-rounded">account_circle</span>
-            <span id="sidebar-username">Kullanıcı</span>
+            <img id="sidebarUserAvatar" class="user-avatar" alt="" style="display:none;" />
+            <span id="sidebarUserAvatarFallback" class="user-avatar-fallback">
+                <span class="material-symbols-rounded">account_circle</span>
+            </span>
+            <span id="sidebarUserName">Kullanıcı</span>
+            <%-- legacy ID kept for backwards compatibility --%>
+            <span id="sidebar-username" style="display:none;"></span>
         </div>
         <a href="/settings" class="settings-link" style="color: var(--icon-color); text-decoration: none; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 5px;">
             <span class="material-symbols-rounded">settings</span>
