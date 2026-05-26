@@ -237,33 +237,39 @@
 
 ---
 
-### 2.B — FRONTEND GÖREVLERİ
+### 2.B — FRONTEND GÖREVLERİ ✅ _(kod tamamlandı; gerçek Spotify verisiyle UI testi manuel)_
 
-#### 2.B.1 CSS
+> **Plan uyarlaması:** Düzenlenebilir şarkı listesi, sağ panel'in (`playlist-panel.js` — sadece kaydedilmiş playlist'i Spotify embed olarak gösteriyor) yerine, daha doğal yer olan **prep dialog'da** (chat.js `showPlaylistPreparation`) hayata geçirildi. Kullanıcı orada eşleşmiş şarkıları görüp düzenleyebiliyor; final save matchedUris listesini güncel haliyle gönderiyor.
 
-- [ ] **[MODIFY]** [moodify-ai-app/styles/playlist-panel.css](../moodify-ai-app/styles/playlist-panel.css)
-  - [ ] `.track-row.editable` — hover'da `cursor: pointer`, sağ tarafta sil ikonu görünür.
-  - [ ] `.track-search-popover` — `.track-row` altına `position: absolute` açılan glassmorphic popover.
-  - [ ] `.track-search-popover .result-item` — küçük albüm kapağı + isim + artist tek satır.
+#### 2.B.1 CSS ✅
 
-#### 2.B.2 JavaScript — `playlist-panel.js` & `chat.js`
+- [x] **[MODIFY]** [moodify-ai-app/styles/chat-style.css](../moodify-ai-app/styles/chat-style.css)
+  - [x] `.song-preview-item.editable` — hover'da background highlight, klavye `role="button"` desteği.
+  - [x] `.remove-track` — hover-reveal kırmızı kapatma ikonu (toggle: kaldır/geri al).
+  - [x] `.song-preview-item.removed` — opacity 0.45 + line-through.
+  - [x] `.track-search-popover` — glassmorphic (backdrop-filter + saturate), z-index 50, auto-positioned ekran kenarına göre.
+  - [x] `.track-search-popover .result-item` — küçük albüm kapağı (32×32) + name + artist tek satır, hover/active highlight.
 
-- [ ] **[MODIFY]** [moodify-ai-app/Scripts/playlist-panel.js](../moodify-ai-app/Scripts/playlist-panel.js)
-  - [ ] Şarkı listesi render'ında her satıra `<button class="remove-track">✕</button>` ekle.
-  - [ ] Satır tıklanınca `openSearchPopover(trackRowEl, currentQuery)` çağır.
-  - [ ] `openSearchPopover`:
-    - [ ] Default sorgu = `currentTrack.name + ' ' + currentTrack.artist`.
-    - [ ] 300 ms debounce input.
-    - [ ] `GET /api/spotify/search?q=...&limit=5` çağrısı.
-    - [ ] Sonuç listesi render et; tıklanan sonuç → `currentTrack.uri/name/artist` güncellenir, popover kapanır, satır yeniden çizilir.
-  - [ ] **State Yönetimi:** Draft playlist objesinde URI değişikliği persist edilmeli (`PATCH` endpoint yoksa, `execute-action` çağrısında güncel liste gönderilir).
-  - [ ] **Sil Butonu:** Listeyi yerel olarak filtrele, save isteğinde güncel liste gönderilir.
+#### 2.B.2 JavaScript — chat.js ✅
+
+- [x] **[MODIFY]** [moodify-ai-app/Scripts/chat.js](../moodify-ai-app/Scripts/chat.js)
+  - [x] `renderPrepTrackList()` — her satıra `<button class="remove-track">` enjekte ediyor; satır tıklaması popover açıyor.
+  - [x] `openSearchPopover(anchorEl, query, onPick)`:
+    - [x] Default sorgu = `displayName [+ ' ' + artist]`.
+    - [x] 300 ms debounce input.
+    - [x] `GET /api/spotify/search?q=...&limit=5` (Bearer auth).
+    - [x] Tıklanan sonuç → editingTracks[i].uri/name/artist update + row re-render + popover kapanır.
+    - [x] Auto-flip: popover ekran sağ kenarını aşarsa sola kaydırılıyor.
+    - [x] Klavye: `Esc` kapat, `↑/↓` gezin, `Enter` seç.
+    - [x] Dış click + Esc dinleyici cleanup'lı.
+  - [x] **State yönetimi:** Lokal `editingTracks` array (originalName, uri, displayName, artist, found, removed). `finalSaveBtn.onclick` filtrelenmiş URI listesini `/api/spotify/save-playlist`'a gönderiyor (mevcut endpoint imzasına uyumlu, geri alınabilir kaldırma desteği var).
+  - [x] **Sil butonu:** Toggle — silinen şarkı `editingTracks[i].removed = true` ile işaretlenip görsel olarak crossed-out, "undo" butonu ile geri alınabiliyor.
 
 #### 2.B.3 Frontend Kabul Kriterleri (Aşama 2)
 
-- [ ] Popover ekran sağına yakın açıldığında sağa taşmıyor (auto-flip).
-- [ ] Klavye navigasyonu: `Esc` popover'i kapatır, ↑↓ ile gezilir, `Enter` seçer.
-- [ ] Tüm değişikliklerden sonra "Spotify'a Kaydet" butonu güncel listeyi gönderiyor.
+- [x] Popover ekran sağına yakın açıldığında sağa taşmıyor — `getBoundingClientRect()` ile `innerWidth - popWidth - 12`'ye clamp ediliyor.
+- [x] Klavye navigasyonu: `Esc` popover'i kapatır, ↑↓ ile gezilir, `Enter` seçer. Row klavyeyle de açılabilir (`Enter`/`Space`).
+- [x] Tüm değişikliklerden sonra "Spotify'a Kaydet" butonu güncel listeyi gönderiyor (filtre: `!removed && found && uri`); boş kalırsa kullanıcıya uyarı.
 
 ---
 

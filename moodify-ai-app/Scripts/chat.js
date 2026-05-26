@@ -273,6 +273,253 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // ===== Phase 2.B — Editable prep track list + Spotify search popover =====
+    function escAttr(s) {
+        return String(s == null ? "" : s)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    function renderPrepTrackList(container, editingTracks) {
+        if (!container) return;
+        container.innerHTML = "";
+        editingTracks.forEach((track, index) => {
+            const row = document.createElement("div");
+            row.className = "song-preview-item editable";
+            row.dataset.index = String(index);
+            row.tabIndex = 0;
+            row.setAttribute("role", "button");
+            row.setAttribute("aria-label", `${track.displayName} — değiştirmek için tıkla`);
+            renderPrepTrackRowInner(row, track);
+
+            row.addEventListener("click", (e) => {
+                if (e.target.closest(".remove-track")) return;
+                if (track.removed) return;
+                const query = track.artist
+                    ? `${track.displayName} ${track.artist}`
+                    : track.displayName;
+                openSearchPopover(row, query, (picked) => {
+                    track.uri          = picked.uri;
+                    track.displayName  = picked.name || track.displayName;
+                    track.artist       = picked.artist || null;
+                    track.found        = true;
+                    track.removed      = false;
+                    renderPrepTrackRowInner(row, track);
+                });
+            });
+
+            row.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    row.click();
+                }
+            });
+
+            container.appendChild(row);
+        });
+    }
+
+    function renderPrepTrackRowInner(row, track) {
+        row.classList.toggle("removed", !!track.removed);
+        const statusLabel = track.removed
+            ? "Kaldırıldı"
+            : (track.found ? "Eşleşti" : "Bulunamadı");
+        const statusClass = track.removed
+            ? "not-found"
+            : (track.found ? "found" : "not-found");
+        const label = track.artist
+            ? `${escAttr(track.displayName)} — ${escAttr(track.artist)}`
+            : escAttr(track.displayName);
+        row.innerHTML = `
+            <span class="track-text" title="${label}">${label}</span>
+            <span class="status ${statusClass}">${statusLabel}</span>
+            <button type="button" class="remove-track" aria-label="${track.removed ? "Geri al" : "Listeden çıkar"}" title="${track.removed ? "Geri al" : "Listeden çıkar"}">
+                <span class="material-symbols-rounded">${track.removed ? "undo" : "close"}</span>
+            </button>
+        `;
+        const removeBtn = row.querySelector(".remove-track");
+        removeBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            track.removed = !track.removed;
+            renderPrepTrackRowInner(row, track);
+        });
+    }
+
+    let activeSearchPopover = null;
+    function closeActivePopover() {
+        if (activeSearchPopover) {
+            try { activeSearchPopover.cleanup(); } catch {}
+            try { activeSearchPopover.element.remove(); } catch {}
+            activeSearchPopover = null;
+        }
+    }
+
+    function openSearchPopover(anchorEl, initialQuery, onPick) {
+        closeActivePopover();
+        if (!anchorEl) return;
+
+        const popover = document.createElement("div");
+        popover.className = "track-search-popover";
+        popover.innerHTML = `
+            <input type="text" class="popover-search-input" placeholder="Şarkı / sanatçı ara..." aria-label="Şarkı ara" />
+            <div class="popover-results" role="listbox"></div>
+        `;
+        document.body.appendChild(popover);
+
+        // Position relative to anchor; auto-flip if it overflows right edge
+        const rect = anchorEl.getBoundingClientRect();
+        const popWidth = 320;
+        let left = rect.left + window.scrollX;
+        if (left + popWidth > window.innerWidth - 12) {
+            left = Math.max(12, window.innerWidth - popWidth - 12);
+        }
+        popover.style.left = `${left}px`;
+        popover.style.top = `${rect.bottom + window.scrollY + 6}px`;
+        popover.style.width = `${popWidth}px`;
+
+        const input = popover.querySelector(".popover-search-input");
+        const list = popover.querySelector(".popover-results");
+        input.value = initialQuery || "";
+        let activeIndex = -1;
+        let currentResults = [];
+
+        function renderResults(items, message) {
+            list.innerHTML = "";
+            currentResults = items || [];
+            activeIndex = items && items.length ? 0 : -1;
+            if (!items || items.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "popover-empty";
+                empty.textContent = message || "Sonuç yok.";
+                list.appendChild(empty);
+                return;
+            }
+            items.forEach((t, i) => {
+                const node = document.createElement("div");
+                node.className = "result-item" + (i === activeIndex ? " active" : "");
+                node.setAttribute("role", "option");
+                node.dataset.index = String(i);
+                const img = t.albumImageUrl || t.AlbumImageUrl || "";
+                node.innerHTML = `
+                    ${img ? `<img class="result-art" src="${escAttr(img)}" alt="" loading="lazy" onerror="this.style.display='none'">` : `<span class="result-art" aria-hidden="true"></span>`}
+                    <div class="result-meta">
+                        <span class="result-name">${escAttr(t.name || t.Name || "")}</span>
+                        <span class="result-artist">${escAttr(t.artist || t.Artist || "")}</span>
+                    </div>
+                `;
+                node.addEventListener("click", () => {
+                    if (typeof onPick === "function") onPick({
+                        uri: t.uri || t.Uri,
+                        name: t.name || t.Name,
+                        artist: t.artist || t.Artist
+                    });
+                    closeActivePopover();
+                });
+                list.appendChild(node);
+            });
+        }
+
+        function setActive(idx) {
+            const items = list.querySelectorAll(".result-item");
+            items.forEach((el, i) => el.classList.toggle("active", i === idx));
+            if (items[idx]) items[idx].scrollIntoView({ block: "nearest" });
+            activeIndex = idx;
+        }
+
+        async function runSearch(query) {
+            const q = (query || "").trim();
+            if (!q) {
+                renderResults([], "Aramak için yaz...");
+                return;
+            }
+            list.innerHTML = `<div class="popover-loading">Aranıyor...</div>`;
+            try {
+                const res = await fetch(`/api/spotify/search?q=${encodeURIComponent(q)}&limit=5`, {
+                    headers: { "Authorization": `Bearer ${authData.accessToken}` }
+                });
+                if (res.status === 403) {
+                    renderResults([], "Spotify hesabınız bağlı değil.");
+                    return;
+                }
+                if (res.status === 429) {
+                    renderResults([], "Çok hızlı arama. Lütfen bekleyin.");
+                    return;
+                }
+                if (!res.ok) {
+                    renderResults([], "Arama başarısız.");
+                    return;
+                }
+                const json = await res.json();
+                const data = json.data ?? json.Data;
+                const tracks = (data && (data.tracks || data.Tracks)) || [];
+                renderResults(tracks);
+            } catch (e) {
+                renderResults([], "Bağlantı hatası.");
+            }
+        }
+
+        let debounceTimer = null;
+        input.addEventListener("input", () => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => runSearch(input.value), 300);
+        });
+
+        function onKeyDown(e) {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                closeActivePopover();
+                return;
+            }
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                if (currentResults.length === 0) return;
+                setActive(Math.min(currentResults.length - 1, activeIndex + 1));
+                return;
+            }
+            if (e.key === "ArrowUp") {
+                e.preventDefault();
+                if (currentResults.length === 0) return;
+                setActive(Math.max(0, activeIndex - 1));
+                return;
+            }
+            if (e.key === "Enter") {
+                e.preventDefault();
+                if (activeIndex >= 0 && currentResults[activeIndex]) {
+                    const t = currentResults[activeIndex];
+                    if (typeof onPick === "function") onPick({
+                        uri: t.uri || t.Uri,
+                        name: t.name || t.Name,
+                        artist: t.artist || t.Artist
+                    });
+                    closeActivePopover();
+                }
+            }
+        }
+
+        function onDocClick(e) {
+            if (!popover.contains(e.target)) closeActivePopover();
+        }
+
+        document.addEventListener("keydown", onKeyDown);
+        // setTimeout 0 so the originating click doesn't immediately close us
+        setTimeout(() => document.addEventListener("click", onDocClick), 0);
+
+        activeSearchPopover = {
+            element: popover,
+            cleanup: () => {
+                document.removeEventListener("keydown", onKeyDown);
+                document.removeEventListener("click", onDocClick);
+                clearTimeout(debounceTimer);
+            }
+        };
+
+        input.focus();
+        input.select();
+        runSearch(input.value);
+    }
+
     // ===== Phase 1.B.2 — Spotify Profile Sync =====
     async function loadSpotifyProfile() {
         try {
@@ -718,27 +965,37 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (results.length > 0) {
-                songListContainer.innerHTML = "";
-                results.forEach(song => {
-                    const item = document.createElement("div");
-                    item.className = "song-preview-item";
-                    item.innerHTML = `
-                        <span>${song.originalName}</span>
-                        <span class="status ${song.found ? 'found' : 'not-found'}">
-                            ${song.found ? 'Eşleşti' : 'Bulunamadı'}
-                        </span>
-                    `;
-                    songListContainer.appendChild(item);
-                });
+                // Editable mirror — track removals + URI swaps (Phase 2.B)
+                const editingTracks = results.map(r => ({
+                    originalName: r.originalName,
+                    uri:          r.uri || null,
+                    found:        !!r.found,
+                    displayName:  r.originalName,
+                    artist:       null,
+                    removed:      false
+                }));
+
+                renderPrepTrackList(songListContainer, editingTracks);
+
                 finalSaveBtn.disabled = false;
-                
+
                 finalSaveBtn.onclick = async () => {
                     const newName = addingToExisting
                         ? null
                         : (document.getElementById("prep-playlist-name")?.value || null);
+
+                    const matchedUris = editingTracks
+                        .filter(t => !t.removed && t.found && t.uri)
+                        .map(t => t.uri);
+
+                    if (matchedUris.length === 0) {
+                        showSnackbar("Kaydedilecek şarkı kalmadı.", "warning");
+                        return;
+                    }
+
                     finalSaveBtn.disabled = true;
                     finalSaveBtn.innerHTML = '<div class="spinner"></div> Oluşturuluyor...';
-                    
+
                     try {
                         const saveRes = await fetch('/api/spotify/save-playlist', {
                             method: 'POST',
@@ -746,7 +1003,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             body: JSON.stringify({
                                     draftId: actionData.draftId || actionData.DraftId,
                                     customName: newName,
-                                    matchedUris: results.filter(r => r.found).map(r => r.uri)
+                                    matchedUris: matchedUris
                                 })
                         });
                         const saveResult = await saveRes.json();
