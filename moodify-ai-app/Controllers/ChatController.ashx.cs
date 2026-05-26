@@ -7,6 +7,7 @@ using NLog;
 using moodify_ai_app.Services;
 using System.Threading.Tasks;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Linq;
 using moodify_ai_app.Infrastructure;
 using moodify_ai_app.Repositories;
@@ -31,9 +32,17 @@ namespace moodify_ai_app.Controllers
         public Guid SessionId { get; set; }
     }
 
+    public class ChatRegenerateRequestDto
+    {
+        public Guid MessageId { get; set; }
+    }
+
     public class ChatController : HttpTaskAsyncHandler
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
+        // 5-second idempotency window for /api/chat/regenerate — guards rapid double-clicks.
+        private static readonly ConcurrentDictionary<Guid, DateTime> _regenerateInFlight = new ConcurrentDictionary<Guid, DateTime>();
+        private const int RegenerateIdempotencyWindowSeconds = 5;
         private readonly ChatService _chatService = new ChatService();
         private readonly AiService _aiService = new AiService();
 
@@ -95,6 +104,10 @@ namespace moodify_ai_app.Controllers
                 else if (path.EndsWith("/api/chat/delete"))
                 {
                     await HandleDeleteSession(context, requestBody);
+                }
+                else if (path.EndsWith("/api/chat/regenerate"))
+                {
+                    await HandleRegenerate(context, requestBody);
                 }
                 else
                 {
@@ -477,6 +490,125 @@ namespace moodify_ai_app.Controllers
                 _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Unexpected error while deleting chat session.");
                 context.Response.StatusCode = 500;
                 WriteResponse(context, ApiResponse<object>.CreateError($"Sohbet silinirken beklenmeyen bir hata oluştu. (Hata Kodu: {correlationId})"));
+            }
+        }
+
+        // Phase 3.A.2 — POST /api/chat/regenerate
+        private async Task HandleRegenerate(HttpContext context, string requestBody)
+        {
+            var authHelper = new AuthHelper(context);
+            var user = authHelper.GetCurrentUser();
+            if (user == null)
+            {
+                context.Response.ContentType = "application/json";
+                context.Response.StatusCode = 401;
+                WriteResponse(context, ApiResponse<object>.CreateError("Kimlik doğrulama başarısız. Lütfen tekrar giriş yapın."));
+                return;
+            }
+
+            ChatRegenerateRequestDto dto;
+            try { dto = JsonConvert.DeserializeObject<ChatRegenerateRequestDto>(requestBody ?? ""); }
+            catch { dto = null; }
+
+            if (dto == null || dto.MessageId == Guid.Empty)
+            {
+                context.Response.ContentType = "application/json";
+                context.Response.StatusCode = 400;
+                WriteResponse(context, ApiResponse<object>.CreateError("Geçerli bir messageId gönderilmelidir."));
+                return;
+            }
+
+            // Idempotency: reject duplicate within RegenerateIdempotencyWindowSeconds
+            var now = DateTime.UtcNow;
+            // Opportunistic prune of expired entries (keeps the dictionary bounded)
+            foreach (var kvp in _regenerateInFlight)
+            {
+                if ((now - kvp.Value).TotalSeconds > RegenerateIdempotencyWindowSeconds)
+                {
+                    _regenerateInFlight.TryRemove(kvp.Key, out _);
+                }
+            }
+            if (_regenerateInFlight.TryGetValue(dto.MessageId, out DateTime startedAt) &&
+                (now - startedAt).TotalSeconds < RegenerateIdempotencyWindowSeconds)
+            {
+                context.Response.ContentType = "application/json";
+                context.Response.StatusCode = 409;
+                WriteResponse(context, ApiResponse<object>.CreateError("Bu mesaj zaten yeniden üretiliyor."));
+                return;
+            }
+            _regenerateInFlight[dto.MessageId] = now;
+
+            // Rate limit (cheap defense in depth alongside idempotency)
+            if (RateLimiter.IsLimitExceeded($"chat_regenerate_{user.UserId}", 10, 60))
+            {
+                _regenerateInFlight.TryRemove(dto.MessageId, out _);
+                context.Response.ContentType = "application/json";
+                context.Response.StatusCode = 429;
+                context.Response.Headers.Add("Retry-After", "60");
+                WriteResponse(context, ApiResponse<object>.CreateError("Çok hızlı yeniden üretme isteği gönderiyorsunuz. Lütfen biraz bekleyip tekrar deneyiniz."));
+                return;
+            }
+
+            try
+            {
+                context.Response.ContentType = "text/event-stream";
+                context.Response.Buffer = false;
+                context.Response.CacheControl = "no-cache";
+
+                var result = await _chatService.RegenerateAiMessageAsync(
+                    user.UserId,
+                    dto.MessageId,
+                    async (chunk) =>
+                    {
+                        context.Response.Write($"data: {JsonConvert.SerializeObject(new { text = chunk })}\n\n");
+                        context.Response.Flush();
+                        await Task.CompletedTask;
+                    });
+
+                var donePayload = new
+                {
+                    done = true,
+                    text = result.FinalText,
+                    hasAction = result.FinalActionData != null,
+                    actionData = result.FinalActionData,
+                    sessionId = result.SessionId
+                };
+                context.Response.Write($"data: {JsonConvert.SerializeObject(donePayload)}\n\n");
+                context.Response.Flush();
+                _logger.Info($"Regenerated AI message. userId={user.UserId}, replacedMessageId={dto.MessageId}");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                context.Response.ContentType = "application/json";
+                context.Response.StatusCode = 403;
+                WriteResponse(context, ApiResponse<object>.CreateError("Bu mesaja erişim yetkiniz bulunmamaktadır."));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                context.Response.ContentType = "application/json";
+                context.Response.StatusCode = 404;
+                WriteResponse(context, ApiResponse<object>.CreateError(ex.Message));
+            }
+            catch (InvalidOperationException ex)
+            {
+                context.Response.ContentType = "application/json";
+                context.Response.StatusCode = 400;
+                WriteResponse(context, ApiResponse<object>.CreateError(ex.Message));
+            }
+            catch (Exception ex)
+            {
+                string correlationId = Guid.NewGuid().ToString("N").Substring(0, 8).ToUpper();
+                _logger.Error(ex, $"[CORRELATION_ID: {correlationId}] Error in HandleRegenerate.");
+                try
+                {
+                    context.Response.Write($"data: {JsonConvert.SerializeObject(new { error = $"Yeniden üretme başarısız oldu. (Hata Kodu: {correlationId})" })}\n\n");
+                    context.Response.Flush();
+                }
+                catch { /* response already closed */ }
+            }
+            finally
+            {
+                _regenerateInFlight.TryRemove(dto.MessageId, out _);
             }
         }
 

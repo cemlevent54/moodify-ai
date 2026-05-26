@@ -66,6 +66,8 @@ namespace moodify_ai_app
             routes.Add(new Route("api/chat/execute-action", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
             // POST /api/chat/delete
             routes.Add(new Route("api/chat/delete", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
+            // POST /api/chat/regenerate (Phase 3.A.2)
+            routes.Add(new Route("api/chat/regenerate", new HttpHandlerRoute("~/Controllers/ChatController.ashx")));
 
             // --- SPOTIFY OAUTH ---
             routes.Add(new Route("api/spotify/authorize", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
@@ -74,6 +76,8 @@ namespace moodify_ai_app
             routes.Add(new Route("api/spotify/save-playlist", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             // Phase 2.A.3 — Multi-track search for the in-list edit popover
             routes.Add(new Route("api/spotify/search", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            // Phase 3.A.1 — Web Playback SDK access token
+            routes.Add(new Route("api/spotify/token", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             routes.Add(new Route("callback", new HttpHandlerRoute("~/Controllers/SpotifyCallbackHandler.ashx")));
         }
     }

@@ -53,6 +53,10 @@ namespace moodify_ai_app.Controllers
                 {
                     await HandleSearchTracks(context, user);
                 }
+                else if (path.EndsWith("/api/spotify/token"))
+                {
+                    await HandleGetToken(context, user);
+                }
                 else
                 {
                     context.Response.ContentType = "application/json";
@@ -182,6 +186,54 @@ namespace moodify_ai_app.Controllers
                 _logger.Error(ex, $"Error matching songs for user {user.UserId}");
                 context.Response.ContentType = "application/json";
                 context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Şarkı eşleştirme sırasında beklenmeyen bir hata oluştu.")));
+            }
+        }
+
+        // Phase 3.A.1 — GET /api/spotify/token
+        // Returns a short-lived access token to bootstrap the Web Playback SDK.
+        // Token is NEVER logged (only userId).
+        private async Task HandleGetToken(HttpContext context, CurrentUser user)
+        {
+            context.Response.ContentType = "application/json";
+
+            var status = _spotifyService.GetSpotifyStatus(user.UserId);
+            if (!status.IsConnected)
+            {
+                context.Response.StatusCode = 403;
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Spotify hesabınız bağlı değil.")));
+                return;
+            }
+
+            // SDK reconnect spam guard
+            if (RateLimiter.IsLimitExceeded($"spotify_token_{user.UserId}", 20, 60))
+            {
+                context.Response.StatusCode = 429;
+                context.Response.Headers.Add("Retry-After", "60");
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çok hızlı token isteği. Lütfen biraz bekleyip tekrar deneyiniz.")));
+                return;
+            }
+
+            try
+            {
+                var (accessToken, expiresIn) = await _spotifyService.GetValidAccessTokenWithExpiryAsync(user.UserId);
+                if (string.IsNullOrEmpty(accessToken))
+                {
+                    context.Response.StatusCode = 403;
+                    context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Spotify erişim anahtarı yenilenemedi. Lütfen Spotify bağlantınızı tazeleyin.")));
+                    return;
+                }
+
+                _logger.Info($"Token issued for user {user.UserId} (expiresIn={expiresIn}s)");
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new {
+                    accessToken = accessToken,
+                    expiresIn   = expiresIn
+                })));
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, $"Failed to issue Spotify token for user {user.UserId}");
+                context.Response.StatusCode = 500;
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Spotify token alınamadı.")));
             }
         }
 

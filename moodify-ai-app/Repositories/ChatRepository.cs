@@ -417,6 +417,96 @@ namespace moodify_ai_app.Repositories
             finally { DbConnectionHelper.SafeClose(connection); }
         }
 
+        // Phase 3.A.2 — Regenerate flow helpers
+        // Returns sessionId + senderType + sentAt for a given messageId. Null if not found.
+        public (Guid SessionId, int SenderType, DateTime SentAt)? GetMessageInfo(Guid messageId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "SELECT session_id, sender_type, sent_at FROM messages WHERE message_id = @mid LIMIT 1";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@mid", messageId);
+                    using (var reader = command.ExecuteReader())
+                    {
+                        if (reader.Read())
+                        {
+                            return (
+                                SessionId: reader.GetGuid(0),
+                                SenderType: reader.GetInt32(1),
+                                SentAt: reader.GetDateTime(2)
+                            );
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, "Error fetching message info"); }
+            finally { DbConnectionHelper.SafeClose(connection); }
+            return null;
+        }
+
+        public string GetLastUserMessageBefore(Guid sessionId, DateTime beforeSentAt)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = @"SELECT content FROM messages
+                                 WHERE session_id = @sid AND sender_type = 1 AND sent_at < @before
+                                 ORDER BY sent_at DESC LIMIT 1";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    command.Parameters.AddWithValue("@before", beforeSentAt);
+                    var result = command.ExecuteScalar();
+                    return result == null || result == DBNull.Value ? null : (string)result;
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, "Error fetching last user message"); return null; }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        // Deletes a single message (and its linked draft playlist via ON DELETE CASCADE on trigger_message_id).
+        // Returns true if exactly one row was removed.
+        public bool DeleteMessage(Guid messageId, Guid sessionId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "DELETE FROM messages WHERE message_id = @mid AND session_id = @sid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@mid", messageId);
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, $"Error deleting message {messageId}"); return false; }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        // Belt-and-suspenders: if the schema doesn't cascade message → playlists,
+        // explicitly purge any drafts pointing to the deleted AI message.
+        public int DeleteDraftsForMessage(Guid messageId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "DELETE FROM playlists WHERE trigger_message_id = @mid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@mid", messageId);
+                    return command.ExecuteNonQuery();
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, $"Error deleting drafts for message {messageId}"); return 0; }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
         public bool DeleteSession(Guid sessionId, Guid userId)
         {
             NpgsqlConnection connection = null;

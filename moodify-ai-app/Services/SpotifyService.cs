@@ -109,6 +109,20 @@ namespace moodify_ai_app.Services
             return tokens.AccessToken;
         }
 
+        // Phase 3.A.1 — Same as GetValidAccessTokenAsync but also returns Spotify's
+        // reported lifetime so the Web Playback SDK can schedule its own refresh.
+        public async Task<(string AccessToken, int ExpiresIn)> GetValidAccessTokenWithExpiryAsync(Guid userId)
+        {
+            var userRepo = new moodify_ai_app.Repositories.UserRepository();
+            var status = userRepo.GetSpotifyStatus(userId);
+            if (!status.IsConnected || string.IsNullOrEmpty(status.RefreshToken))
+            {
+                return (null, 0);
+            }
+            var tokens = await RefreshAccessTokenAsync(status.RefreshToken);
+            return (tokens.AccessToken, tokens.ExpiresIn);
+        }
+
         public async Task<SpotifyProfile> GetUserProfileAsync(string accessToken)
         {
             using (var client = new HttpClient())

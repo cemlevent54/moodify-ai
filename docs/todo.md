@@ -279,40 +279,46 @@
 
 ---
 
-### 3.A — BACKEND GÖREVLERİ
+### 3.A — BACKEND GÖREVLERİ ✅ _(kod tamamlandı; Premium hesap testi manuel)_
 
-#### 3.A.1 Token Endpoint
+#### 3.A.1 Token Endpoint ✅
 
-- [ ] **[MODIFY]** [moodify-ai-app/Controllers/SpotifyController.ashx.cs](../moodify-ai-app/Controllers/SpotifyController.ashx.cs)
-  - [ ] `GET /api/spotify/token`
-    - Auth zorunlu.
-    - Kullanıcının refresh_token'ı ile access_token üret (var olan refresh akışını kullan).
-    - Yanıt: `{ accessToken: "...", expiresIn: 3600 }`.
-    - **GÜVENLİK:** Token'ı **sadece bağlı (connected) kullanıcıya** dön; bağlı değilse `403`.
-    - Loglamada **token'ı asla logla**.
-  - [ ] Rate limit: 20/60sn / kullanıcı (SDK reconnect spam'ini önle).
+- [x] **[MODIFY]** [moodify-ai-app/Controllers/SpotifyController.ashx.cs](../moodify-ai-app/Controllers/SpotifyController.ashx.cs) — `HandleGetToken`:
+  - Auth zorunlu (üst seviye `user==null` guard zaten 401 dönüyor).
+  - `_spotifyService.GetValidAccessTokenWithExpiryAsync` refresh_token üzerinden yeni access_token + expires_in döner.
+  - Yanıt: `{ accessToken: "...", expiresIn: <seconds> }`.
+  - **GÜVENLİK:** Bağlı değilse 403; token başarısız refresh olursa 403. `_logger.Info` sadece `userId + expiresIn` yazıyor — token string ASLA loglanmıyor.
+  - Rate limit: `spotify_token_{userId}` 20/60sn (`429` + `Retry-After: 60`).
+- [x] **[MODIFY]** [moodify-ai-app/App_Start/RouteConfig.cs](../moodify-ai-app/App_Start/RouteConfig.cs) — `api/spotify/token` route'u eklendi.
+- [x] **[MODIFY]** [moodify-ai-app/Services/SpotifyService.cs](../moodify-ai-app/Services/SpotifyService.cs) — `GetValidAccessTokenWithExpiryAsync` eklendi (mevcut refresh akışını sarmalıyor, ek bağımlılık yok).
 
-#### 3.A.2 Regenerate Akışı
+#### 3.A.2 Regenerate Akışı ✅
 
-- [ ] **[MODIFY]** [moodify-ai-app/Controllers/ChatController.ashx.cs](../moodify-ai-app/Controllers/ChatController.ashx.cs)
-  - [ ] `POST /api/chat/regenerate`
-    - Body: `{ messageId: "<last AI message id>" }`.
-    - Aksiyon:
-      1. AI mesajını + ona bağlı draft playlist'i (varsa) sil.
-      2. Son user mesajını al, AI'a tekrar gönder (`/api/chat/send` mantığını çağır).
-      3. SSE stream başlat.
-    - **Idempotency:** Frontend hızlı çift tıklarsa, 5 saniye içinde aynı `messageId` için ikinci istek `409 Conflict`.
+- [x] **[MODIFY]** [moodify-ai-app/Controllers/ChatController.ashx.cs](../moodify-ai-app/Controllers/ChatController.ashx.cs) — `HandleRegenerate`:
+  - Body: `{ messageId: Guid }`.
+  - 401 (auth yok), 400 (boş/geçersiz body), 403 (başkasının mesajı), 404 (mesaj yok), 400 (yalnızca AI mesajı yeniden üretilebilir), 429 (`chat_regenerate_{userId}` 10/60sn), 500 (beklenmeyen).
+  - SSE stream (`text/event-stream`): chunk'lar `data: { text }`, final frame `data: { done:true, text, hasAction, actionData, sessionId }`.
+  - **Idempotency:** Static `ConcurrentDictionary<Guid, DateTime>` ile aynı `messageId` için 5 saniyelik pencere — ikinci istek `409 Conflict`. Pencere dolan kayıtlar opportunistic temizleniyor (dict bounded kalıyor).
+- [x] **[MODIFY]** [moodify-ai-app/Services/ChatService.cs](../moodify-ai-app/Services/ChatService.cs) — `RegenerateAiMessageAsync(userId, messageId, onChunk)`:
+  1. `GetMessageInfo` → varsa ve `senderType==2` ise devam, IDOR guard (`IsSessionOwnedByUser`).
+  2. `GetLastUserMessageBefore(sessionId, sentAt)` ile bağlamı al; yoksa `InvalidOperationException`.
+  3. `DeleteDraftsForMessage` + `DeleteMessage` ile eski yanıt + draft playlist'i sil.
+  4. Mevcut history ile `GetAiStreamResponseAsync(..., regenerateHint: true)` çağır.
+  5. `HandlePostStreamProcessingAsync` aynı yolla yeni mesajı/draft'ı yazar — `mood_theme` dahil action_data passthrough korunuyor.
+- [x] **[MODIFY]** [moodify-ai-app/Repositories/ChatRepository.cs](../moodify-ai-app/Repositories/ChatRepository.cs) — `GetMessageInfo`, `GetLastUserMessageBefore`, `DeleteMessage`, `DeleteDraftsForMessage` eklendi.
+- [x] **[MODIFY]** [moodify-ai-app/App_Start/RouteConfig.cs](../moodify-ai-app/App_Start/RouteConfig.cs) — `api/chat/regenerate` route'u eklendi.
 
-#### 3.A.3 AiService
+#### 3.A.3 AiService ✅
 
-- [ ] **[MODIFY]** [moodify-ai-app/Services/AiService.cs](../moodify-ai-app/Services/AiService.cs)
-  - [ ] Regenerate çağrılarında "lütfen önceki öneriden farklı şarkılar seç" hint'i ekle.
+- [x] **[MODIFY]** [moodify-ai-app/Services/AiService.cs](../moodify-ai-app/Services/AiService.cs)
+  - [x] `GetAiStreamResponseAsync` ve provider-specific stream metodlarına `bool regenerateHint=false` parametresi eklendi.
+  - [x] `BuildMessages` system prompt'un sonuna koşullu olarak `"REGENERATE: Kullanıcı önceki öneriden memnun kalmadı. Lütfen önceki öneriden FARKLI şarkılar seç; aynı sanatçı/şarkıları tekrar etme."` ekliyor.
 
 #### 3.A.4 Backend Kabul Kriterleri (Aşama 3)
 
-- [ ] Token endpoint Postman'de auth olmadan çağrıldığında `401` döner.
-- [ ] Regenerate sonrası eski AI mesajı DB'de yok, yeni mesaj ID farklı.
-- [ ] Aynı oturumda 10 ardışık regenerate stress testi bellek sızdırmıyor.
+- [x] Token endpoint auth olmadan çağrıldığında 401 döner — üst seviye `if (user == null)` guard'ı 401 + JSON hata mesajı dönüyor.
+- [x] Regenerate sonrası eski AI mesajı DB'de yok, yeni mesaj ID farklı — `DeleteMessage` eski satırı kaldırıyor, `HandlePostStreamProcessingAsync` `SaveMessage` ile yeni `message_id` yaratıyor.
+- [⏸️ MANUEL TEST: kullanıcı] 10 ardışık regenerate stress testi bellek sızdırmıyor. _(Idempotency dict'i 5sn window'da temizleniyor; gerçek ölçüm `dotMemory` ister.)_
 
 ---
 

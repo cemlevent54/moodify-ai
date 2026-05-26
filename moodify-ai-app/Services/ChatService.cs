@@ -384,6 +384,90 @@ namespace moodify_ai_app.Services
             return spotifyUrl;
         }
 
+        // Phase 3.A.2 — Regenerate an AI message
+        // - Validates ownership (raises UnauthorizedAccessException if not the caller's session)
+        // - Verifies the target is an AI message (senderType=2)
+        // - Looks up the user message that triggered the AI reply
+        // - Deletes the AI message and any draft playlist linked to it
+        // - Streams a fresh AI reply with the regenerate hint enabled
+        public async Task<(string FinalText, object FinalActionData, Guid SessionId)> RegenerateAiMessageAsync(
+            Guid userId,
+            Guid messageId,
+            Func<string, Task> onChunkReceived)
+        {
+            var info = _chatRepository.GetMessageInfo(messageId);
+            if (!info.HasValue)
+            {
+                throw new KeyNotFoundException("Yeniden üretilecek mesaj bulunamadı.");
+            }
+            if (info.Value.SenderType != 2)
+            {
+                throw new InvalidOperationException("Yalnızca AI mesajları yeniden üretilebilir.");
+            }
+            var sessionId = info.Value.SessionId;
+            if (!_chatRepository.IsSessionOwnedByUser(sessionId, userId))
+            {
+                throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
+            }
+
+            string lastUserContent = _chatRepository.GetLastUserMessageBefore(sessionId, info.Value.SentAt);
+            if (string.IsNullOrWhiteSpace(lastUserContent))
+            {
+                throw new InvalidOperationException("Yeniden üretmek için bağlam (kullanıcı mesajı) bulunamadı.");
+            }
+
+            // Wipe the old AI message + any draft tied to it. DeleteDraftsForMessage runs first
+            // in case the schema doesn't cascade trigger_message_id -> playlists.
+            _chatRepository.DeleteDraftsForMessage(messageId);
+            _chatRepository.DeleteMessage(messageId, sessionId);
+
+            var historyRecords = _chatRepository.GetSessionMessages(sessionId, 10);
+            var historyForAi = historyRecords.Select(r => (
+                Role: r.Role == 1 ? "user" : (r.Role == 2 ? "assistant" : "system"),
+                Content: r.Content
+            )).ToList();
+
+            var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
+
+            using (var aiResponse = await _aiService.GetAiStreamResponseAsync(
+                historyForAi,
+                spotifyStatus.IsConnected,
+                spotifyStatus.Username,
+                regenerateHint: true))
+            {
+                if (!aiResponse.IsSuccessStatusCode)
+                {
+                    throw new Exception("AI Provider Error: " + aiResponse.StatusCode);
+                }
+
+                using (var stream = await aiResponse.Content.ReadAsStreamAsync())
+                using (var reader = new StreamReader(stream))
+                {
+                    var fullResponseBuilder = new StringBuilder();
+
+                    while (!reader.EndOfStream)
+                    {
+                        var line = await reader.ReadLineAsync();
+                        if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data: ")) continue;
+
+                        var dataPart = line.Substring(6);
+                        if (dataPart == "[DONE]") break;
+
+                        string content = _aiService.ParseStreamChunk(dataPart);
+                        if (!string.IsNullOrEmpty(content))
+                        {
+                            fullResponseBuilder.Append(content);
+                            await onChunkReceived(content);
+                        }
+                    }
+
+                    string finalFullText = fullResponseBuilder.ToString();
+                    var postResult = await HandlePostStreamProcessingAsync(userId, sessionId, finalFullText);
+                    return (postResult.FinalText, postResult.ActionData, sessionId);
+                }
+            }
+        }
+
         public bool DeleteChatSession(Guid sessionId, Guid userId)
         {
             // Ownership check is intentionally separate from DELETE so that
