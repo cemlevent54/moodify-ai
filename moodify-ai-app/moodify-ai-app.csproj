@@ -260,6 +260,7 @@
     <Content Include="styles\playlist-panel.css" />
     <Content Include="Scripts\chat.js" />
     <Content Include="Scripts\playlist-panel.js" />
+    <Content Include="Scripts\social-card.js" />
     <Content Include="Pages\Chat.aspx" />
     <Content Include="Components\Sidebar.ascx" />
     <Content Include="Components\ChatArea.ascx" />

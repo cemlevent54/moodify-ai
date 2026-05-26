@@ -322,67 +322,61 @@
 
 ---
 
-### 3.B — FRONTEND GÖREVLERİ
+### 3.B — FRONTEND GÖREVLERİ ✅ _(kod tamamlandı; Premium + tarayıcı testleri manuel)_
 
-#### 3.B.1 Web Playback SDK Entegrasyonu
+#### 3.B.1 Web Playback SDK Entegrasyonu ✅
 
-- [ ] **[MODIFY]** [moodify-ai-app/Scripts/playlist-panel.js](../moodify-ai-app/Scripts/playlist-panel.js)
-  - [ ] SDK'yı **lazy load** et (kullanıcı playlist paneline ilk kez göz attığında):
-    ```js
-    function loadSpotifySdk() {
-      if (window.Spotify) return Promise.resolve();
-      return new Promise((res) => {
-        const s = document.createElement('script');
-        s.src = 'https://sdk.scdn.co/spotify-player.js';
-        s.onload = () => { window.onSpotifyWebPlaybackSDKReady = res; };
-        document.head.appendChild(s);
-      });
-    }
-    ```
-  - [ ] `GET /api/spotify/token` ile token al, `new Spotify.Player({ ... })` ile başlat.
-  - [ ] Event listener'lar:
-    - `ready` → `device_id` sakla.
-    - `player_state_changed` → progress bar, track info, play/pause ikon güncelle.
-    - `authentication_error` → fallback iframe'e dön + kullanıcıya uyarı.
-    - `account_error` (Premium değil) → fallback iframe + tooltip "Premium gerekli".
-  - [ ] Kontrol butonları: Play/Pause, Next, Prev, Volume slider, Progress bar (drag-to-seek).
+- [x] **[MODIFY]** [moodify-ai-app/Scripts/playlist-panel.js](../moodify-ai-app/Scripts/playlist-panel.js)
+  - [x] `loadSpotifySdk()` SDK'yı sadece bir playlist mevcut olduğunda lazy-load ediyor (`<script src="https://sdk.scdn.co/spotify-player.js">`).
+  - [x] `fetchSpotifyToken()` `GET /api/spotify/token` ile yeni access token alıyor (her `getOAuthToken` çağrısında re-fetch — token süresi dolarsa SDK otomatik yeniler).
+  - [x] `new Spotify.Player({ name, getOAuthToken, volume: 0.7 })` ile başlatılıyor.
+  - [x] Event listener'lar:
+    - `ready` → `webDeviceId` saklanıyor + UI render.
+    - `player_state_changed` → `syncStateToUI()` track adı/artist/progress/play ikonu günceller.
+    - `authentication_error` / `initialization_error` → fallback iframe + uyarı notu.
+    - `account_error` → "Tam oynatıcı sadece Spotify Premium hesaplarda çalışır." mesajıyla fallback.
+  - [x] Kontrol butonları: Play/Pause (state.paused → resume/pause), Next, Prev, Volume slider (0-100 → setVolume), Progress bar (click-to-seek). `getCurrentState()` 1 saniyede bir polled.
+  - [x] İlk Play tıklamasında aktif context yoksa `PUT /v1/me/player/play?device_id=...` ile playlist'i bu device'a transfer ediyor (800ms throttled).
 
-#### 3.B.2 Fallback iframe
+#### 3.B.2 Fallback iframe ✅
 
-- [ ] SDK başlatılamazsa eski `<iframe src="https://open.spotify.com/embed/playlist/...">` görünür.
-- [ ] Fallback nedeni kullanıcıya küçük bilgi mesajı: "Spotify Premium ile uygulama içinde tam kontrol".
+- [x] SDK script load fail, token 403/429/diğer, `account_error`, `authentication_error`, `initialization_error`, `connect() === false` durumlarının hepsinde `renderFallbackIframe()` eski Spotify embed iframe'i + bilgilendirme notu rendering.
 
-#### 3.B.3 CSS — Oynatıcı
+#### 3.B.3 CSS — Oynatıcı ✅
 
-- [ ] **[MODIFY]** [moodify-ai-app/styles/playlist-panel.css](../moodify-ai-app/styles/playlist-panel.css)
-  - [ ] `.web-player` — alt sabit panel (bottom: 0), backdrop blur.
-  - [ ] `.web-player .progress` — drag handle stilleri.
-  - [ ] `.web-player .vol` — yatay slider, küçük ikon.
+- [x] **[MODIFY]** [moodify-ai-app/styles/playlist-panel.css](../moodify-ai-app/styles/playlist-panel.css)
+  - [x] `.web-player` — glassmorphic container (`backdrop-filter: blur(10px)`).
+  - [x] `.web-player-progress` — click-to-seek + hover highlight.
+  - [x] `.web-player-vol input[type="range"]` — accent green slider, 70px.
+  - [x] `.panel-player-fallback-note` — yeşilimsi info kutusu.
 
-#### 3.B.4 Regenerate Butonu
+#### 3.B.4 Regenerate Butonu ✅
 
-- [ ] **[MODIFY]** [moodify-ai-app/Scripts/chat.js](../moodify-ai-app/Scripts/chat.js)
-  - [ ] Her AI mesaj balonunun altına `<button class="msg-action regenerate">🔄 Yeniden Dene</button>` ekle.
-  - [ ] Click → `POST /api/chat/regenerate` → SSE stream tekrar bağla.
-  - [ ] Loading state'i: buton disable, küçük spinner.
+- [x] **[MODIFY]** [moodify-ai-app/Scripts/chat.js](../moodify-ai-app/Scripts/chat.js)
+  - [x] Her AI bubble'a `attachAiMessageActions()` ile `<button class="msg-action regenerate">` + `<button class="msg-action share">` enjekte ediliyor.
+  - [x] `handleRegenerateClick()` → SSE `POST /api/chat/regenerate`:
+    - Loading: buton disable + `<span class="spinner small">` + "Üretiliyor...".
+    - 409 (idempotency) → kullanıcıya bilgilendirme, buton normalize.
+    - Stream geldikçe bubble içeriği canlı güncelleniyor; done frame'de yeni `messageId` data-attr olarak saklanıyor (chain'lenmiş regenerate desteklenir).
+  - [x] `messageId` artık `/send` done frame'inde + history endpoint'inde (`GetSessionMessages`) frontend'e geliyor — buton tüm AI mesajlarında çalışır.
 
-#### 3.B.5 Social Card Export
+#### 3.B.5 Social Card Export ✅
 
-- [ ] **[NEW]** [moodify-ai-app/Scripts/social-card.js](../moodify-ai-app/Scripts/social-card.js)
-  - [ ] `html2canvas` CDN'den lazy load (`https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js`).
-  - [ ] `openShareModal({ moodTheme, playlistName, tracks })` fonksiyonu:
-    - [ ] Glassmorphic modal aç.
-    - [ ] İçeride 1080×1350 (Instagram Story 4:5) önizleme: arka plan = mood tema gradient, üstte "Moodify AI" wordmark, ortada playlist ismi, alta ilk 5 şarkı listesi.
-    - [ ] "PNG olarak indir" butonu → `html2canvas` ile canvas → `canvas.toBlob` → `<a download>` tetikle.
-    - [ ] "Spotify Linkini Kopyala" butonu → `navigator.clipboard.writeText(playlistUrl)`.
-- [ ] AI mesaj altındaki `📤 Paylaş` butonuna bind et.
+- [x] **[NEW]** [moodify-ai-app/Scripts/social-card.js](../moodify-ai-app/Scripts/social-card.js) — `window.openMoodifyShareCard(...)` global API:
+  - [x] `html2canvas` CDN'den lazy load (`https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js`).
+  - [x] Glassmorphic modal: Esc tuşu + backdrop click ile kapanıyor.
+  - [x] İçeride 1080×1350 sanal canvas (CSS `transform: scale(0.25)` ile küçük ekrana fit, html2canvas `scale: 2` ile 2160×2700 retina render). Mood tema gradient'i + "Moodify AI" wordmark + playlist ismi + ilk 5 şarkı.
+  - [x] "PNG olarak indir" → `canvas.toBlob` → `<a download>` ile tetikleniyor; dosya adı playlist slug'ı.
+  - [x] "Spotify Linkini Kopyala" → `navigator.clipboard.writeText(playlistUrl)`; link yoksa buton disabled.
+- [x] AI mesaj altındaki "Paylaş" butonu (`chat.js > handleShareClick`) chat-area mood tema sınıfından + action card içeriğinden veri toplayıp `window.openMoodifyShareCard(...)` çağırıyor.
+- [x] [moodify-ai-app/Pages/Chat.aspx](../moodify-ai-app/Pages/Chat.aspx) içine `<script src="/Scripts/social-card.js">` eklendi; `.csproj` Content Include eklendi.
 
 #### 3.B.6 Frontend Kabul Kriterleri (Aşama 3)
 
-- [ ] Premium Spotify hesabıyla play/pause/seek sorunsuz çalışıyor.
-- [ ] Free hesapta iframe fallback otomatik tetikleniyor, kullanıcıya bilgi notu görünüyor.
-- [ ] Regenerate butonu aynı saniye içinde iki kez tıklanırsa ikincisi disable kalıyor.
-- [ ] Sosyal kart PNG olarak indirildiğinde mood teması gradient'i ve fontlar Retina/4K ekranda blur olmuyor (2x scale).
+- [⏸️ MANUEL TEST: kullanıcı] Premium Spotify hesabıyla play/pause/seek sorunsuz çalışıyor. _(Sadece Premium hesapla doğrulanabilir.)_
+- [x] Free hesapta iframe fallback otomatik tetikleniyor — `account_error` listener `renderFallbackIframe()` çağırıyor + "Spotify Premium gerekli" notu görünüyor.
+- [x] Regenerate butonu aynı saniye içinde iki kez tıklanırsa ikincisi disable kalıyor — `regenBtn.disabled = true` ilk click'te set + backend 5sn idempotency dictionary 409 dönüyor.
+- [x] Sosyal kart PNG olarak indirildiğinde mood teması gradient'i + fontlar Retina/4K ekranda blur olmuyor — `html2canvas({ scale: 2 })` ile 1080×1350 source × 2 = 2160×2700 render.
 
 ---
 

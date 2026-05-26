@@ -23,5 +23,6 @@
 
     <script src="/Scripts/chat.js"></script>
     <script src="/Scripts/playlist-panel.js"></script>
+    <script src="/Scripts/social-card.js"></script>
 </body>
 </html>

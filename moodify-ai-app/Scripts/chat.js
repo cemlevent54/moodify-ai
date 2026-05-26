@@ -797,7 +797,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return typingDiv;
     }
 
-    function renderMessage(role, text, hasAction = false, actionData = null) {
+    function renderMessage(role, text, hasAction = false, actionData = null, messageId = null) {
         const formattedText = formatMarkdown(text);
         const avatar = role === "user" ? "/Content/images/user-avatar.png" : "/Content/images/ai-avatar.png";
         const avatarAlt = role === "user" ? "user" : "ai";
@@ -809,14 +809,186 @@ document.addEventListener('DOMContentLoaded', () => {
                             <div class="message-text">${formattedText}</div>
                         </div>
                     </div>`;
-        
+
         const chatDiv = createChatElement(html, role === "user" ? "outgoing" : "incoming");
-        
+
+        if (role === "assistant") {
+            if (messageId) chatDiv.dataset.messageId = messageId;
+            // Phase 3.B.4 — Regenerate button on AI messages
+            attachAiMessageActions(chatDiv);
+        }
+
         if (hasAction && actionData) {
             renderActionCard(actionData, chatDiv);
         }
 
         return chatDiv;
+    }
+
+    // ===== Phase 3.B.4 — Regenerate + (Phase 3.B.5 share) buttons under AI bubbles =====
+    function attachAiMessageActions(chatDiv) {
+        if (!chatDiv) return;
+        const content = chatDiv.querySelector(".chat-content");
+        if (!content || content.querySelector(".msg-actions")) return;
+
+        const actions = document.createElement("div");
+        actions.className = "msg-actions";
+        actions.innerHTML = `
+            <button type="button" class="msg-action regenerate" aria-label="Yanıtı yeniden üret" title="Yanıtı yeniden üret">
+                <span class="material-symbols-rounded">refresh</span>
+                <span class="msg-action-label">Yeniden Dene</span>
+            </button>
+            <button type="button" class="msg-action share" aria-label="Bu öneriyi paylaş" title="Bu öneriyi paylaş">
+                <span class="material-symbols-rounded">share</span>
+                <span class="msg-action-label">Paylaş</span>
+            </button>
+        `;
+        content.appendChild(actions);
+
+        actions.querySelector(".regenerate").addEventListener("click", () => handleRegenerateClick(chatDiv));
+        actions.querySelector(".share").addEventListener("click", () => handleShareClick(chatDiv));
+    }
+
+    async function handleRegenerateClick(chatDiv) {
+        const messageId = chatDiv.dataset.messageId;
+        if (!messageId) {
+            showSnackbar("Bu mesaj için kayıt bulunamadı — sayfayı yenileyip tekrar deneyin.", "warning");
+            return;
+        }
+        const regenBtn = chatDiv.querySelector(".msg-action.regenerate");
+        if (regenBtn?.disabled) return;
+        if (regenBtn) {
+            regenBtn.disabled = true;
+            regenBtn.classList.add("is-loading");
+            regenBtn.innerHTML = '<span class="spinner small"></span><span class="msg-action-label">Üretiliyor...</span>';
+        }
+
+        // Replace the bubble with a typing indicator
+        const messageTextEl = chatDiv.querySelector(".message-text");
+        const actionCard = chatDiv.querySelector(".ai-action-card");
+        if (actionCard) actionCard.remove();
+        if (messageTextEl) messageTextEl.innerHTML = '<span class="typing-animation"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></span>';
+
+        try {
+            const res = await fetch('/api/chat/regenerate', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${authData.accessToken}`
+                },
+                body: JSON.stringify({ messageId: messageId })
+            });
+
+            if (res.status === 409) {
+                showSnackbar("Bu mesaj zaten yeniden üretiliyor.", "warning");
+                if (regenBtn) {
+                    regenBtn.disabled = false;
+                    regenBtn.classList.remove("is-loading");
+                    regenBtn.innerHTML = '<span class="material-symbols-rounded">refresh</span><span class="msg-action-label">Yeniden Dene</span>';
+                }
+                return;
+            }
+            if (!res.ok) {
+                showSnackbar("Yeniden üretme başarısız oldu. Lütfen tekrar deneyin.", "error");
+                if (regenBtn) {
+                    regenBtn.disabled = false;
+                    regenBtn.classList.remove("is-loading");
+                    regenBtn.innerHTML = '<span class="material-symbols-rounded">refresh</span><span class="msg-action-label">Yeniden Dene</span>';
+                }
+                return;
+            }
+
+            await processRegenerateStream(res.body.getReader(), chatDiv);
+        } catch (err) {
+            console.error("Regenerate failed:", err);
+            showSnackbar("Yeniden üretme sırasında bir hata oluştu.", "error");
+            if (regenBtn) {
+                regenBtn.disabled = false;
+                regenBtn.classList.remove("is-loading");
+                regenBtn.innerHTML = '<span class="material-symbols-rounded">refresh</span><span class="msg-action-label">Yeniden Dene</span>';
+            }
+        }
+    }
+
+    async function processRegenerateStream(reader, chatDiv) {
+        const decoder = new TextDecoder();
+        const messageTextEl = chatDiv.querySelector(".message-text");
+        let fullAiText = "";
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            const chunk = decoder.decode(value);
+            const lines = chunk.split("\n");
+
+            for (const line of lines) {
+                if (!line.startsWith("data: ")) continue;
+                const dataStr = line.substring(6);
+                try {
+                    const data = JSON.parse(dataStr);
+                    if (data.error) {
+                        if (messageTextEl) messageTextEl.innerText = "Hata: " + data.error;
+                        return;
+                    }
+                    if (data.text) {
+                        fullAiText += data.text;
+                        const displayText = fullAiText
+                            .replace(/```json[\s\S]*?```/g, "")
+                            .replace(/```json[\s\S]*/g, "")
+                            .trim();
+                        if (messageTextEl) messageTextEl.innerHTML = formatMarkdown(displayText);
+                        if (chatContainer) chatContainer.scrollTo(0, chatContainer.scrollHeight);
+                    }
+                    if (data.done) {
+                        const finalText = data.text || fullAiText.replace(/```json[\s\S]*?```/g, "").trim();
+                        if (messageTextEl) messageTextEl.innerHTML = formatMarkdown(finalText);
+
+                        // Restore actions row
+                        const oldActions = chatDiv.querySelector(".msg-actions");
+                        if (oldActions) oldActions.remove();
+                        attachAiMessageActions(chatDiv);
+
+                        if (data.hasAction && data.actionData) {
+                            if (!data.actionData.isExecuted) prefetchMatchSongs(data.actionData);
+                            renderActionCard(data.actionData, chatDiv);
+                            const moodTheme = extractMoodTheme(data.actionData);
+                            if (moodTheme) applyMoodTheme(moodTheme);
+                            if (data.actionData.isExecuted && data.actionData.spotifyUrl) {
+                                document.dispatchEvent(new CustomEvent('playlistCreated'));
+                            }
+                        }
+                    }
+                } catch (e) {
+                    console.debug("Partial JSON chunk skipped (regenerate)", e);
+                }
+            }
+        }
+    }
+
+    function handleShareClick(chatDiv) {
+        // Defer to social-card.js (loaded separately). Pass mood theme + last action card data if present.
+        if (typeof window.openMoodifyShareCard !== "function") {
+            showSnackbar("Paylaşım modülü yükleniyor, bir saniye sonra tekrar deneyin.", "warning");
+            return;
+        }
+        const card = chatDiv.querySelector(".ai-action-card");
+        const playlistName = card?.querySelector(".playlist-name")?.textContent?.trim()
+            || chatDiv.querySelector(".message-text")?.textContent?.trim()?.split("\n")[0]?.slice(0, 60)
+            || "Moodify Önerisi";
+        const songs = Array.from(card?.querySelectorAll(".action-song-item span:last-child") || [])
+            .map(s => s.textContent.trim())
+            .filter(Boolean)
+            .slice(0, 5);
+        const playlistUrl = card?.querySelector("a.btn-action.primary")?.getAttribute("href") || null;
+        const moodTheme = (chatArea?.className.match(/theme-(\w+)/)?.[1]) || "default";
+
+        window.openMoodifyShareCard({
+            moodTheme,
+            playlistName,
+            tracks: songs,
+            playlistUrl
+        });
     }
 
     function renderActionCard(actionData, parentDiv) {
@@ -1212,12 +1384,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     messages.forEach((msg, index) => {
                         const mRole = msg.role || msg.Role;
                         const mText = msg.text || msg.Text;
+                        const mId = msg.messageId || msg.MessageId;
                         const isActionable = msg.isActionable || msg.IsActionable;
                         const hasAction = msg.hasAction || msg.HasAction;
                         const actionData = msg.actionData || msg.ActionData;
 
                         if (mRole && mText) {
-                            const msgDiv = renderMessage(mRole, mText);
+                            const msgDiv = renderMessage(mRole, mText, false, null, mId);
                             chatContainer.appendChild(msgDiv);
 
                             // Auto-show action card for last message if pending
@@ -1299,6 +1472,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (data.done) {
                             const finalText = data.text || fullAiText.replace(/```json[\s\S]*?```/g, "").trim();
                             aiContentP.innerHTML = formatMarkdown(finalText);
+
+                            // Stash messageId so regenerate/share buttons can target this bubble
+                            if (data.messageId) {
+                                aiMsgDiv.dataset.messageId = data.messageId;
+                            }
+                            attachAiMessageActions(aiMsgDiv);
 
                             // Session ID arrives only on done — move URL / sidebar update here
                             if (data.sessionId && wasNewChat) {

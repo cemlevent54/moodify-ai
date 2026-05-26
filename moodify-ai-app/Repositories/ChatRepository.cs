@@ -112,7 +112,7 @@ namespace moodify_ai_app.Repositories
             {
                 connection = DbConnectionHelper.OpenConnection();
                 string query = @"
-                    SELECT m.sender_type, m.content, m.is_actionable, m.action_data,
+                    SELECT m.message_id, m.sender_type, m.content, m.is_actionable, m.action_data,
                            p.playlist_id as draft_id, p.proposed_name, p.raw_songs_data,
                            p.status, p.spotify_playlist_url
                     FROM messages m
@@ -120,7 +120,7 @@ namespace moodify_ai_app.Repositories
                     WHERE m.session_id = @sid
                     ORDER BY m.sent_at ASC
                     LIMIT @limit";
-                
+
                 using (var command = new NpgsqlCommand(query, connection))
                 {
                     command.Parameters.AddWithValue("@sid", sessionId);
@@ -130,15 +130,16 @@ namespace moodify_ai_app.Repositories
                         while (reader.Read())
                         {
                             messages.Add(new {
-                                Role = reader.GetInt32(0),
-                                Content = reader.GetString(1),
-                                IsActionable = reader.GetBoolean(2),
-                                ActionData = reader.IsDBNull(3) ? null : JsonConvert.DeserializeObject<dynamic>(reader.GetString(3)),
-                                DraftId = reader.IsDBNull(4) ? (Guid?)null : reader.GetGuid(4),
-                                PlaylistName = reader.IsDBNull(5) ? null : reader.GetString(5),
-                                Songs = reader.IsDBNull(6) ? null : JsonConvert.DeserializeObject<List<string>>(reader.GetString(6)),
-                                PlaylistStatus = reader.IsDBNull(7) ? null : reader.GetString(7),
-                                PlaylistSpotifyUrl = reader.IsDBNull(8) ? null : reader.GetString(8)
+                                MessageId = reader.GetGuid(0),
+                                Role = reader.GetInt32(1),
+                                Content = reader.GetString(2),
+                                IsActionable = reader.GetBoolean(3),
+                                ActionData = reader.IsDBNull(4) ? null : JsonConvert.DeserializeObject<dynamic>(reader.GetString(4)),
+                                DraftId = reader.IsDBNull(5) ? (Guid?)null : reader.GetGuid(5),
+                                PlaylistName = reader.IsDBNull(6) ? null : reader.GetString(6),
+                                Songs = reader.IsDBNull(7) ? null : JsonConvert.DeserializeObject<List<string>>(reader.GetString(7)),
+                                PlaylistStatus = reader.IsDBNull(8) ? null : reader.GetString(8),
+                                PlaylistSpotifyUrl = reader.IsDBNull(9) ? null : reader.GetString(9)
                             });
                         }
                     }

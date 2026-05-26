@@ -364,8 +364,17 @@ namespace moodify_ai_app.Controllers
                     }
                 );
 
-                // Final response — include real sessionId so frontend can navigate
-                context.Response.Write($"data: {JsonConvert.SerializeObject(new { done = true, text = result.FinalText, hasAction = result.FinalActionData != null, actionData = result.FinalActionData, sessionId = result.SessionId })}\n\n");
+                // Final response — include real sessionId + messageId so frontend can navigate / wire regenerate
+                var sendDonePayload = new
+                {
+                    done = true,
+                    text = result.FinalText,
+                    hasAction = result.FinalActionData != null,
+                    actionData = result.FinalActionData,
+                    sessionId = result.SessionId,
+                    messageId = result.AiMessageId
+                };
+                context.Response.Write($"data: {JsonConvert.SerializeObject(sendDonePayload)}\n\n");
                 context.Response.Flush();
             }
             catch (Exception ex)
@@ -571,7 +580,8 @@ namespace moodify_ai_app.Controllers
                     text = result.FinalText,
                     hasAction = result.FinalActionData != null,
                     actionData = result.FinalActionData,
-                    sessionId = result.SessionId
+                    sessionId = result.SessionId,
+                    messageId = result.AiMessageId
                 };
                 context.Response.Write($"data: {JsonConvert.SerializeObject(donePayload)}\n\n");
                 context.Response.Flush();

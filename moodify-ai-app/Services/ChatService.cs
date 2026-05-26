@@ -47,12 +47,13 @@ namespace moodify_ai_app.Services
             _chatRepository.SaveMessage(sessionId, 1, content);
         }
 
-        public async Task<(string FinalText, object ActionData)> HandlePostStreamProcessingAsync(Guid userId, Guid sessionId, string finalFullText)
+        public async Task<(string FinalText, object ActionData, Guid AiMessageId)> HandlePostStreamProcessingAsync(Guid userId, Guid sessionId, string finalFullText)
         {
             var parsed = _aiService.ParseAiResponse(finalFullText);
             bool isActionable = parsed.ActionData != null;
             string aiTextContent = parsed.Text;
             object finalActionData = null;
+            Guid aiMessageId = Guid.Empty;
 
             if (isActionable)
             {
@@ -67,7 +68,7 @@ namespace moodify_ai_app.Services
                         string moodTheme = parsed.ActionData.mood_theme?.ToString();
 
                         // 1. Save message and draft
-                        Guid aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
+                        aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
                         Guid draftId = _chatRepository.CreatePendingPlaylist(sessionId, playlistName, songs, aiMessageId);
 
                         string spotifyUrl = null;
@@ -92,17 +93,25 @@ namespace moodify_ai_app.Services
                             spotifyUrl = spotifyUrl
                         };
                     }
+                    else
+                    {
+                        aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
+                    }
+                }
+                else
+                {
+                    aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
                 }
             }
             else
             {
-                _chatRepository.SaveMessage(sessionId, 2, aiTextContent);
+                aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent);
             }
 
-            return (aiTextContent, finalActionData);
+            return (aiTextContent, finalActionData, aiMessageId);
         }
 
-        public async Task<(string FinalText, object FinalActionData, Guid SessionId)> ProcessStreamingChatAsync(
+        public async Task<(string FinalText, object FinalActionData, Guid SessionId, Guid AiMessageId)> ProcessStreamingChatAsync(
             Guid userId,
             Guid sessionId,
             string userContent,
@@ -168,7 +177,7 @@ namespace moodify_ai_app.Services
                         await GenerateAndSetSessionTitleAsync(sessionId, userContent);
                     }
 
-                    return (postResult.FinalText, postResult.ActionData, sessionId);
+                    return (postResult.FinalText, postResult.ActionData, sessionId, postResult.AiMessageId);
                 }
             }
         }
@@ -311,19 +320,27 @@ namespace moodify_ai_app.Services
                 throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
             }
             var messages = _chatRepository.GetSessionMessagesFull(sessionId);
-            return messages.Select(m => new {
-                role = (int)m.Role == 1 ? "user" : "assistant",
-                text = (string)m.Content,
-                isActionable = (bool)m.IsActionable,
-                hasAction = (Guid?)m.DraftId != null,
-                actionData = (Guid?)m.DraftId != null ? new {
-                    draftId = m.DraftId,
-                    playlistName = m.PlaylistName,
-                    songs = m.Songs,
-                    status = m.PlaylistStatus,
-                    spotifyUrl = m.PlaylistSpotifyUrl
-                } : null
-            }).Cast<object>().ToList();
+            return messages.Select(m => {
+                // mood_theme bubble'a yansıtmak için tam action_data'yı geri döndür
+                dynamic ad = m.ActionData;
+                string moodTheme = null;
+                try { moodTheme = (string)ad?.mood_theme; } catch { }
+                return (object)new {
+                    messageId = (Guid)m.MessageId,
+                    role = (int)m.Role == 1 ? "user" : "assistant",
+                    text = (string)m.Content,
+                    isActionable = (bool)m.IsActionable,
+                    hasAction = (Guid?)m.DraftId != null,
+                    actionData = (Guid?)m.DraftId != null ? (object)new {
+                        draftId = m.DraftId,
+                        playlistName = m.PlaylistName,
+                        songs = m.Songs,
+                        status = m.PlaylistStatus,
+                        spotifyUrl = m.PlaylistSpotifyUrl,
+                        mood_theme = moodTheme
+                    } : null
+                };
+            }).ToList();
         }
 
         public async Task<string> ExecutePlaylistCreationAsync(Guid draftId, Guid userId)
@@ -384,13 +401,14 @@ namespace moodify_ai_app.Services
             return spotifyUrl;
         }
 
+        // Wrapper for the regenerate flow's return type — same shape as ProcessStreamingChatAsync
         // Phase 3.A.2 — Regenerate an AI message
         // - Validates ownership (raises UnauthorizedAccessException if not the caller's session)
         // - Verifies the target is an AI message (senderType=2)
         // - Looks up the user message that triggered the AI reply
         // - Deletes the AI message and any draft playlist linked to it
         // - Streams a fresh AI reply with the regenerate hint enabled
-        public async Task<(string FinalText, object FinalActionData, Guid SessionId)> RegenerateAiMessageAsync(
+        public async Task<(string FinalText, object FinalActionData, Guid SessionId, Guid AiMessageId)> RegenerateAiMessageAsync(
             Guid userId,
             Guid messageId,
             Func<string, Task> onChunkReceived)
@@ -463,7 +481,7 @@ namespace moodify_ai_app.Services
 
                     string finalFullText = fullResponseBuilder.ToString();
                     var postResult = await HandlePostStreamProcessingAsync(userId, sessionId, finalFullText);
-                    return (postResult.FinalText, postResult.ActionData, sessionId);
+                    return (postResult.FinalText, postResult.ActionData, sessionId, postResult.AiMessageId);
                 }
             }
         }
