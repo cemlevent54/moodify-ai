@@ -140,42 +140,20 @@
 
 ### 1.B — FRONTEND GÖREVLERİ
 
-#### 1.B.1 CSS / Tasarım Sistemi
+#### 1.B.1 CSS / Tasarım Sistemi ✅ _(kod tamamlandı; browser regresyonu manuel test bekliyor)_
 
-- [ ] **[MODIFY]** [moodify-ai-app/styles/global.css](../moodify-ai-app/styles/global.css)
-  - [ ] Üstte tanımlanan **Tasarım Sistemi Sabitleri** custom property bloğunu ekle.
-- [ ] **[MODIFY]** [moodify-ai-app/styles/chat-style.css](../moodify-ai-app/styles/chat-style.css)
-  - [ ] `.chat-area` baseline kuralına `transition: var(--transition-theme);` ekle.
-  - [ ] `.chat-area.theme-energy { background: var(--bg-energy); }` (calm/focus/sad için tekrar et).
-  - [ ] **Mood Badge stili** (glassmorphism):
-    ```css
-    .mood-badge {
-      display: inline-flex; gap: 8px; padding: 12px 18px;
-      border-radius: 999px;
-      background: var(--glass-bg);
-      backdrop-filter: blur(var(--glass-blur)) saturate(160%);
-      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
-      border: 1px solid var(--glass-border);
-      cursor: pointer; transition: transform .2s ease, background .2s ease;
-    }
-    .mood-badge:hover { transform: translateY(-2px); background: rgba(255,255,255,.10); }
-    ```
-  - [ ] **Skeleton loader** keyframe + sınıfları:
-    ```css
-    @keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
-    .skeleton {
-      background: linear-gradient(90deg, #1f1f1f 0px, #2a2a2a 200px, #1f1f1f 400px);
-      background-size: 800px 100%;
-      animation: shimmer 1.4s linear infinite;
-      border-radius: 8px;
-    }
-    .skeleton-session   { height: 44px; margin: 6px 0; }
-    .skeleton-bubble    { height: 76px; max-width: 70%; margin: 12px 0; }
-    .skeleton-bubble.me { margin-left: auto; }
-    ```
-  - [ ] **Sidebar oturum silme** hover ikonu: `.session-item .delete-icon { opacity: 0; transition: .15s; }` → `.session-item:hover .delete-icon { opacity: 1; }`.
-- [ ] **[MODIFY]** [moodify-ai-app/styles/playlist-panel.css](../moodify-ai-app/styles/playlist-panel.css)
-  - [ ] Yeni mood tema değişkenleri için panel arka planının `transparent` ya da `rgba` olduğunu doğrula (degrade'i bastırmamalı).
+- [x] **[MODIFY]** [moodify-ai-app/styles/global.css](../moodify-ai-app/styles/global.css)
+  - [x] Tasarım Sistemi Sabitleri (`--bg-*`, `--transition-theme`, `--glass-*`, mood accents) `:root` altına eklendi.
+- [x] **[MODIFY]** [moodify-ai-app/styles/chat-style.css](../moodify-ai-app/styles/chat-style.css)
+  - [x] `.chat-area` baseline'a `transition: var(--transition-theme);` ve `--bg-default` fallback eklendi.
+  - [x] `.theme-energy / .theme-calm / .theme-focus / .theme-sad / .theme-default` sınıfları tanımlandı.
+  - [x] Mood badge stilleri (`.mood-badges-container`, `.mood-badge`, `.mood-badge-emoji`) eklendi — glassmorphic, klavye odak desteği.
+  - [x] Skeleton loader (`@keyframes shimmer`, `.skeleton`, `.skeleton-session`, `.skeleton-bubble{,.me}`) eklendi.
+  - [x] Sidebar `session-delete-btn` hover-reveal sınıfı eklendi (opacity 0 → 1 on hover/focus).
+  - [x] Confirm modal stilleri (`.moodify-modal*`) eklendi — custom modal native `confirm` yerine kullanılacak.
+  - [x] Sidebar user avatar (`.user-info .user-avatar` + fallback) stilleri eklendi.
+- [x] **[MODIFY]** [moodify-ai-app/styles/playlist-panel.css](../moodify-ai-app/styles/playlist-panel.css)
+  - [x] `.playlist-panel` arka planı `rgba(0,0,0,0.85)` — mood gradient'i bastırmıyor.
 
 #### 1.B.2 JavaScript — `chat.js`
 
