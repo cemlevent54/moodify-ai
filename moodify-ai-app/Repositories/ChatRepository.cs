@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NLog;
 using Npgsql;
 using moodify_ai_app.Infrastructure;
@@ -305,6 +306,100 @@ namespace moodify_ai_app.Repositories
             finally { DbConnectionHelper.SafeClose(connection); }
         }
 
+        /// <summary>
+        /// Oturumdaki taslak playlist'lerden şarkı satırlarını birleştirir (Spotify 403 fallback).
+        /// </summary>
+        public List<(string Name, string Artist)> GetSessionSongLabels(Guid sessionId)
+        {
+            var labels = new List<(string Name, string Artist)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pl in GetSessionPlaylists(sessionId).OrderByDescending(p => p.CreatedAt))
+            {
+                if (pl.Songs == null) continue;
+                foreach (var line in pl.Songs)
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    var key = line.Trim();
+                    if (!seen.Add(key)) continue;
+                    ParseSongLine(key, out var name, out var artist);
+                    labels.Add((name, artist));
+                }
+            }
+            return labels;
+        }
+
+        private static void ParseSongLine(string line, out string name, out string artist)
+        {
+            var idx = line.IndexOf(" - ", StringComparison.Ordinal);
+            if (idx > 0)
+            {
+                artist = line.Substring(0, idx).Trim();
+                name = line.Substring(idx + 3).Trim();
+            }
+            else
+            {
+                name = line.Trim();
+                artist = string.Empty;
+            }
+        }
+
+        private static bool SongLineMatchesRemoval(string line, string name, string artist)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return false;
+            ParseSongLine(line.Trim(), out var n, out var a);
+            return string.Equals(n, name ?? "", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(a, artist ?? "", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Oturum taslaklarından (raw_songs_data) eşleşen şarkı satırını kaldırır.
+        /// </summary>
+        public int RemoveSongFromSessionDrafts(Guid sessionId, string name, string artist)
+        {
+            int removed = 0;
+            foreach (var pl in GetSessionPlaylists(sessionId))
+            {
+                var songs = pl.Songs ?? new List<string>();
+                var kept = songs.Where(line => !SongLineMatchesRemoval(line, name, artist)).ToList();
+                if (kept.Count == songs.Count) continue;
+                if (UpdatePlaylistRawSongs(pl.PlaylistId, kept))
+                    removed += songs.Count - kept.Count;
+            }
+            return removed;
+        }
+
+        public bool UpdatePlaylistRawSongs(Guid playlistId, List<string> songs)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "UPDATE playlists SET raw_songs_data = @json::jsonb WHERE playlist_id = @pid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@pid", playlistId);
+                    command.Parameters.AddWithValue("@json", JsonConvert.SerializeObject(songs ?? new List<string>()));
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error updating playlist raw_songs_data");
+                return false;
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        public bool IsSessionSpotifyPlaylistForUser(Guid sessionId, Guid userId, string spotifyPlaylistId)
+        {
+            if (!IsSessionOwnedByUser(sessionId, userId)) return false;
+            var sessionPl = GetSessionSpotifyPlaylist(sessionId);
+            if (!sessionPl.HasValue) return false;
+            var expected = SpotifyPlaylistIdHelper.Normalize(sessionPl.Value.PlaylistId);
+            var actual = SpotifyPlaylistIdHelper.Normalize(spotifyPlaylistId);
+            return !string.IsNullOrEmpty(expected) && expected == actual;
+        }
+
         public List<PlaylistSummary> GetSessionPlaylists(Guid sessionId)
         {
             var playlists = new List<PlaylistSummary>();
@@ -343,18 +438,26 @@ namespace moodify_ai_app.Repositories
             return playlists;
         }
 
-        public bool UpdatePlaylistStatusAndUrl(Guid playlistId, string status, string spotifyUrl)
+        public bool UpdatePlaylistStatusAndUrl(Guid playlistId, string status, string spotifyUrl, string spotifyPlaylistId = null)
         {
             NpgsqlConnection connection = null;
             try
             {
+                var normalizedId = SpotifyPlaylistIdHelper.Normalize(spotifyPlaylistId)
+                    ?? SpotifyPlaylistIdHelper.Normalize(spotifyUrl);
+
                 connection = DbConnectionHelper.OpenConnection();
-                string query = "UPDATE playlists SET status = @status, spotify_playlist_url = @url WHERE playlist_id = @pid";
+                string query = @"UPDATE playlists
+                                 SET status = @status,
+                                     spotify_playlist_url = @url,
+                                     spotify_playlist_id = COALESCE(@spid, spotify_playlist_id)
+                                 WHERE playlist_id = @pid";
                 using (var command = new NpgsqlCommand(query, connection))
                 {
                     command.Parameters.AddWithValue("@pid", playlistId);
                     command.Parameters.AddWithValue("@status", status);
                     command.Parameters.AddWithValue("@url", (object)spotifyUrl ?? DBNull.Value);
+                    command.Parameters.AddWithValue("@spid", (object)normalizedId ?? DBNull.Value);
                     return command.ExecuteNonQuery() > 0;
                 }
             }
@@ -399,6 +502,14 @@ namespace moodify_ai_app.Repositories
             NpgsqlConnection connection = null;
             try
             {
+                var normalizedId = SpotifyPlaylistIdHelper.Normalize(playlistId)
+                    ?? SpotifyPlaylistIdHelper.Normalize(playlistUrl);
+                if (string.IsNullOrEmpty(normalizedId))
+                {
+                    _logger.Warn($"SetSessionSpotifyPlaylist: empty playlist id. sessionId={sessionId}");
+                    return false;
+                }
+
                 connection = DbConnectionHelper.OpenConnection();
                 string query = @"UPDATE chat_sessions
                                  SET spotify_playlist_id   = @pid,
@@ -408,10 +519,13 @@ namespace moodify_ai_app.Repositories
                 using (var command = new NpgsqlCommand(query, connection))
                 {
                     command.Parameters.AddWithValue("@sid",  sessionId);
-                    command.Parameters.AddWithValue("@pid",  playlistId);
+                    command.Parameters.AddWithValue("@pid",  normalizedId);
                     command.Parameters.AddWithValue("@url",  (object)playlistUrl  ?? DBNull.Value);
                     command.Parameters.AddWithValue("@name", (object)playlistName ?? DBNull.Value);
-                    return command.ExecuteNonQuery() > 0;
+                    var rows = command.ExecuteNonQuery();
+                    if (rows == 0)
+                        _logger.Warn($"SetSessionSpotifyPlaylist: no chat_sessions row updated. sessionId={sessionId}");
+                    return rows > 0;
                 }
             }
             catch (Exception ex) { _logger.Error(ex, "Error setting session Spotify playlist"); return false; }

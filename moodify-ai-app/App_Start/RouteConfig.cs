@@ -78,6 +78,10 @@ namespace moodify_ai_app
             routes.Add(new Route("api/spotify/search", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             // Phase 3.A.1 — Web Playback SDK access token
             routes.Add(new Route("api/spotify/token", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            routes.Add(new Route("api/spotify/playlist-tracks", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            // POST — IIS/ASP.NET routing often blocks DELETE on .ashx; same body as Spotify DELETE API proxy
+            routes.Add(new Route("api/spotify/playlist-tracks/remove", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            routes.Add(new Route("api/spotify/player/play", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             routes.Add(new Route("callback", new HttpHandlerRoute("~/Controllers/SpotifyCallbackHandler.ashx")));
         }
     }

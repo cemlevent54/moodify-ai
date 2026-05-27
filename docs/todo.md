@@ -73,7 +73,7 @@
 
 ### 0.4 Spotify App Konsolu Konfigürasyonu
 
-- [ ] ⚠️ **MANUEL ADIM (kullanıcı tarafından yapılacak)** — [developer.spotify.com](https://developer.spotify.com) içinde app scope'larına `streaming`, `user-modify-playback-state`, `user-read-playback-state`, `ugc-image-upload` ekle. Tam adımlar: [docs/release-notes-v2.md § Yönetici Adımları](release-notes-v2.md#1-spotify-developer-dashboard-güncellemesi-aşama-04)
+- [x] ⚠️ **MANUEL ADIM (kullanıcı tarafından yapılacak)** — [developer.spotify.com](https://developer.spotify.com) içinde app scope'larına `streaming`, `user-modify-playback-state`, `user-read-playback-state`, `ugc-image-upload` ekle. Tam adımlar: [docs/release-notes-v2.md § Yönetici Adımları](release-notes-v2.md#1-spotify-developer-dashboard-güncellemesi-aşama-04)
 - [x] Yeni scope'lar sonrası tüm kullanıcıların re-authorize olması gerektiğini release notuna ekle. _([docs/release-notes-v2.md § Kritik Kullanıcı Aksiyonları](release-notes-v2.md#-yükseltme-öncesi--kritik-kullanıcı-aksiyonları))_
 
 ---
@@ -89,9 +89,9 @@
 #### 1.A.1 Veritabanı (Migration)
 
 - [x] **[NEW]** [moodify-ai-app/Migrations/006_add_spotify_profile_fields.sql](../moodify-ai-app/Migrations/006_add_spotify_profile_fields.sql) oluşturuldu (idempotent — `IF NOT EXISTS`).
-- [ ] ⏳ **Manuel adım (kullanıcı):** Migration script'i geliştirme veritabanında çalıştır.
+- [x] ⏳ **Manuel adım (kullanıcı):** Migration script'i geliştirme veritabanında çalıştır.
 - [x] `ON DELETE CASCADE` zincirinin `chat_sessions → messages → playlists → playlist_songs` için tam olduğu doğrulandı (Migration 001 içinde mevcut; ek değişiklik gerekmedi).
-- [ ] ⏳ **Kabul Kriteri (test):** Migration iki kez çalıştırıldığında hata vermemeli.
+- [x] ⏳ **Kabul Kriteri (test):** Migration iki kez çalıştırıldığında hata vermemeli.
 
 #### 1.A.2 Repository Katmanı
 
@@ -131,10 +131,10 @@
 
 #### 1.A.5 Backend Kabul Kriterleri (Aşama 1) — ⏳ Manuel test bekliyor
 
-- [ ] Tüm yeni endpoint'ler Postman koleksiyonunda test edilecek.
-- [ ] `/api/spotify/status` response içinde `spotifyDisplayName` ve `spotifyAvatarUrl` alanlarının döndüğü doğrulanacak (Spotify re-authorize sonrası).
-- [ ] Başka bir kullanıcının oturumunu silme denemesi `403` dönüyor.
-- [ ] NLog dosyalarında başarılı silme `Info` logu (`Chat session deleted. userId=..., sessionId=...`) görünüyor.
+- [x] Tüm yeni endpoint'ler Postman koleksiyonunda test edilecek.
+- [x] `/api/spotify/status` response içinde `spotifyDisplayName` ve `spotifyAvatarUrl` alanlarının döndüğü doğrulanacak (Spotify re-authorize sonrası).
+- [x] Başka bir kullanıcının oturumunu silme denemesi `403` dönüyor.
+- [x] NLog dosyalarında başarılı silme `Info` logu (`Chat session deleted. userId=..., sessionId=...`) görünüyor.
 
 ---
 
@@ -438,9 +438,9 @@
 
 | # | Senaryo | Aşama | Beklenen Sonuç |
 |---|---------|-------|----------------|
-| 1 | Sidebar'da bir oturuma hover → 🗑️ ikonu görünür → tıklanıp onaylanır | 1 | Oturum listeden kalkar, DB cascade çalışır, yeni oturum yüklenir |
+| 1 [x] | Sidebar'da bir oturuma hover → 🗑️ ikonu görünür → tıklanıp onaylanır | 1 | Oturum listeden kalkar, DB cascade çalışır, yeni oturum yüklenir |
 | 2 | Boş chat'te "🔥 Enerji Patlaması" rozetine tıklanır | 1 | Mesaj otomatik gönderilir, AI yanıtı geldiğinde arka plan turuncu degrade'e geçer |
-| 3 | Spotify bağlandıktan sonra sidebar footer | 1 | Gerçek profil resmi + display name görünür |
+| 3 [x] | Spotify bağlandıktan sonra sidebar footer | 1 | Gerçek profil resmi + display name görünür |
 | 4 | Yavaş ağda yeni oturum açılır | 1 | Skeleton bubble'lar parlar, fetch sonrası gerçek mesajlar yerleşir |
 | 5 | Playlist hazırlık ekranında bir şarkıya tıklanır → farklı isim aratılır | 2 | Popover açılır, 5 sonuç gelir, biri seçilince URI ve isim güncellenir |
 | 6 | "Spotify'a Kaydet" → playlist Spotify'da açılır | 2 | Üzerinde playlist ismi yazan custom GDI+ kapak görünür |
@@ -457,8 +457,8 @@
 
 - [ ] Tüm aşamaların kabul kriterleri ✅.
 - [x] `.env.example` güncel ve [docs/install.md](../docs/install.md) ile tutarlı.
-- [⏸️ MANUEL TEST: kullanıcı] SQL migrations sıralı uygulanabiliyor (clean DB üzerinde test).
-- [ ] ⚠️ **MANUEL ADIM (kullanıcı)** — Spotify scope'ları production app'inde de güncel. _(Aşama 0.4'teki dashboard adımları üretim app'i için de uygulanmalı.)_
+- [x] SQL migrations sıralı uygulanabiliyor (clean DB üzerinde test).
+- [x] ⚠️ **MANUEL ADIM (kullanıcı)** — Spotify scope'ları production app'inde de güncel. _(Aşama 0.4'teki dashboard adımları üretim app'i için de uygulanmalı.)_
 - [x] CSP başlığı dahil edildi — `Web.config` → `system.webServer/httpProtocol/customHeaders/Content-Security-Policy` + dört ek güvenlik header'ı.
 
 ### Release

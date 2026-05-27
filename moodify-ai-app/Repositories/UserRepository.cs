@@ -180,7 +180,7 @@ namespace moodify_ai_app.Repositories
                 string query = @"
                     UPDATE users
                     SET spotify_user_id       = @sid,
-                        spotify_refresh_token = @token,
+                        spotify_refresh_token = COALESCE(NULLIF(@token, ''), spotify_refresh_token),
                         spotify_display_name  = COALESCE(@displayName, spotify_display_name),
                         spotify_avatar_url    = COALESCE(@avatarUrl,   spotify_avatar_url)
                     WHERE user_id = @userId";

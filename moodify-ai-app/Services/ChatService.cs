@@ -77,9 +77,13 @@ namespace moodify_ai_app.Services
                         var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
                         if (autoSave && spotifyStatus.IsConnected)
                         {
-                            spotifyUrl = await TryPerformAutoSaveAsync(userId, sessionId, playlistName, songs, moodTheme);
-                            if (spotifyUrl != null)
-                                _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
+                            var saved = await TryPerformAutoSaveAsync(userId, sessionId, playlistName, songs, moodTheme);
+                            if (saved.HasValue)
+                            {
+                                spotifyUrl = saved.Value.Url;
+                                _chatRepository.UpdatePlaylistStatusAndUrl(
+                                    draftId, "Created", saved.Value.Url, saved.Value.PlaylistId);
+                            }
                         }
 
                         finalActionData = new
@@ -182,7 +186,8 @@ namespace moodify_ai_app.Services
             }
         }
 
-        private async Task<string> TryPerformAutoSaveAsync(Guid userId, Guid sessionId, string playlistName, List<string> songs, string moodTheme = null)
+        private async Task<(string Url, string PlaylistId)?> TryPerformAutoSaveAsync(
+            Guid userId, Guid sessionId, string playlistName, List<string> songs, string moodTheme = null)
         {
             try
             {
@@ -199,7 +204,8 @@ namespace moodify_ai_app.Services
 
                 if (matchedUris.Count == 0) return null;
 
-                return await SaveToSessionPlaylistAsync(userId, sessionId, playlistName, matchedUris, accessToken, spotifyService, moodTheme);
+                return await SaveToSessionPlaylistAsync(
+                    userId, sessionId, playlistName, matchedUris, accessToken, spotifyService, moodTheme);
             }
             catch (Exception ex)
             {
@@ -209,7 +215,7 @@ namespace moodify_ai_app.Services
         }
 
         // Core logic: create session playlist on first save, add tracks on subsequent saves
-        private async Task<string> SaveToSessionPlaylistAsync(Guid userId, Guid sessionId, string playlistName, List<string> matchedUris, string accessToken, SpotifyService spotifyService, string moodTheme = null)
+        private async Task<(string Url, string PlaylistId)> SaveToSessionPlaylistAsync(Guid userId, Guid sessionId, string playlistName, List<string> matchedUris, string accessToken, SpotifyService spotifyService, string moodTheme = null)
         {
             var existing = _chatRepository.GetSessionSpotifyPlaylist(sessionId);
 
@@ -218,23 +224,27 @@ namespace moodify_ai_app.Services
 
             if (existing.HasValue)
             {
-                // Session already has a playlist — just add the new tracks
-                spotifyPlaylistId = existing.Value.PlaylistId;
-                spotifyUrl        = existing.Value.PlaylistUrl ?? $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
+                spotifyPlaylistId = Infrastructure.SpotifyPlaylistIdHelper.Normalize(existing.Value.PlaylistId)
+                    ?? existing.Value.PlaylistId;
+                spotifyUrl = existing.Value.PlaylistUrl ?? $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
                 await spotifyService.AddTracksToPlaylistAsync(accessToken, spotifyPlaylistId, matchedUris);
             }
             else
             {
-                // First save for this session — create a new Spotify playlist
                 spotifyPlaylistId = await spotifyService.CreateFullPlaylistAsync(accessToken, playlistName, matchedUris);
-                spotifyUrl        = $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
-                _chatRepository.SetSessionSpotifyPlaylist(sessionId, spotifyPlaylistId, spotifyUrl, playlistName);
+                spotifyPlaylistId = Infrastructure.SpotifyPlaylistIdHelper.Normalize(spotifyPlaylistId) ?? spotifyPlaylistId;
+                spotifyUrl = $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
 
-                // Phase 2.A.2 — Best-effort custom cover upload. Failure must not break the save.
+                if (!_chatRepository.SetSessionSpotifyPlaylist(sessionId, spotifyPlaylistId, spotifyUrl, playlistName))
+                {
+                    NLog.LogManager.GetCurrentClassLogger().Warn(
+                        $"chat_sessions.spotify_playlist_id not saved. sessionId={sessionId}, playlistId={spotifyPlaylistId}");
+                }
+
                 await TryUploadCustomCoverAsync(spotifyService, accessToken, spotifyPlaylistId, playlistName, moodTheme);
             }
 
-            return spotifyUrl;
+            return (spotifyUrl, spotifyPlaylistId);
         }
 
         private async Task TryUploadCustomCoverAsync(SpotifyService spotifyService, string accessToken, string spotifyPlaylistId, string playlistName, string moodTheme)
@@ -285,10 +295,11 @@ namespace moodify_ai_app.Services
                 throw new InvalidOperationException("Spotify erişim anahtarı yenilenemedi. Lütfen Spotify bağlantınızı tazeleyin.");
 
             string playlistName = string.IsNullOrWhiteSpace(customName) ? draft.Value.ProposedName : customName;
-            string spotifyUrl = await SaveToSessionPlaylistAsync(userId, draft.Value.SessionId, playlistName, matchedUris, accessToken, spotifyService);
+            var saved = await SaveToSessionPlaylistAsync(
+                userId, draft.Value.SessionId, playlistName, matchedUris, accessToken, spotifyService);
 
-            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
-            return spotifyUrl;
+            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", saved.Url, saved.PlaylistId);
+            return saved.Url;
         }
 
         public List<moodify_ai_app.Repositories.PlaylistSummary> GetSessionPlaylists(Guid sessionId, Guid userId)
@@ -337,6 +348,8 @@ namespace moodify_ai_app.Services
                         songs = m.Songs,
                         status = m.PlaylistStatus,
                         spotifyUrl = m.PlaylistSpotifyUrl,
+                        isExecuted = string.Equals(m.PlaylistStatus, "Created", StringComparison.OrdinalIgnoreCase)
+                            && !string.IsNullOrEmpty(m.PlaylistSpotifyUrl),
                         mood_theme = moodTheme
                     } : null
                 };
@@ -387,7 +400,7 @@ namespace moodify_ai_app.Services
             }
 
             // 5. Session'ın ana playlist'ine ekle (varsa) veya yeni oluştur
-            string spotifyUrl = await SaveToSessionPlaylistAsync(
+            var saved = await SaveToSessionPlaylistAsync(
                 userId,
                 playlistDraft.Value.SessionId,
                 playlistDraft.Value.ProposedName,
@@ -395,10 +408,10 @@ namespace moodify_ai_app.Services
                 accessToken,
                 spotifyService);
 
-            // 6. Durumu ve URL'yi Güncelle
-            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
+            // 6. Durumu, URL ve Spotify playlist id güncelle
+            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", saved.Url, saved.PlaylistId);
 
-            return spotifyUrl;
+            return saved.Url;
         }
 
         // Wrapper for the regenerate flow's return type — same shape as ProcessStreamingChatAsync

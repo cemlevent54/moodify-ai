@@ -273,46 +273,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // ===== Phase 1.B.2 — Custom Confirm Modal =====
-    function showConfirmModal({ title, message, confirmLabel = "Sil", cancelLabel = "İptal", danger = true } = {}) {
-        return new Promise((resolve) => {
-            const backdrop = document.createElement("div");
-            backdrop.className = "moodify-modal-backdrop";
-            backdrop.setAttribute("role", "dialog");
-            backdrop.setAttribute("aria-modal", "true");
-
-            const modal = document.createElement("div");
-            modal.className = "moodify-modal";
-            modal.innerHTML = `
-                <h3>${title || "Emin misiniz?"}</h3>
-                <p>${message || "Bu işlem geri alınamaz."}</p>
-                <div class="moodify-modal-actions">
-                    <button type="button" class="btn cancel">${cancelLabel}</button>
-                    <button type="button" class="btn ${danger ? "danger" : "primary"} confirm-btn">${confirmLabel}</button>
-                </div>
-            `;
-            backdrop.appendChild(modal);
-            document.body.appendChild(backdrop);
-
-            function close(result) {
-                backdrop.remove();
-                document.removeEventListener("keydown", onKey);
-                resolve(result);
-            }
-            function onKey(e) {
-                if (e.key === "Escape") close(false);
-                if (e.key === "Enter") close(true);
-            }
-
-            modal.querySelector(".cancel").addEventListener("click", () => close(false));
-            modal.querySelector(".confirm-btn").addEventListener("click", () => close(true));
-            backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(false); });
-            document.addEventListener("keydown", onKey);
-
-            const confirmBtn = modal.querySelector(".confirm-btn");
-            if (confirmBtn) confirmBtn.focus();
-        });
-    }
+    const showConfirmModal = (opts) =>
+        (window.MoodifyUI && window.MoodifyUI.showConfirmModal)
+            ? window.MoodifyUI.showConfirmModal(opts)
+            : Promise.resolve(false);
 
     // ===== Phase 2.B — Editable prep track list + Spotify search popover =====
     function escAttr(s) {
@@ -1039,13 +1003,40 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function renderActionCard(actionData, parentDiv) {
+    function isActionAlreadySaved(actionData) {
+        if (sessionPlaylist?.id || sessionPlaylist?.url) return true;
+        if (!actionData) return false;
+        const url = actionData.spotifyUrl || actionData.SpotifyUrl;
+        const status = actionData.status || actionData.Status;
+        const executed = actionData.isExecuted === true || actionData.IsExecuted === true;
+        return !!url && (executed || status === 'Created');
+    }
+
+    function renderSavedPlaylistChip(parentDiv, actionData) {
+        const url = actionData?.spotifyUrl || actionData?.SpotifyUrl || sessionPlaylist?.url;
+        if (!url || !parentDiv) return;
+        const chip = document.createElement('div');
+        chip.className = 'saved-playlist-chip';
+        chip.innerHTML = `
+            <span class="material-symbols-rounded" aria-hidden="true">check_circle</span>
+            <span class="saved-playlist-chip-text">Bu sohbetin playlist'i Spotify'da.</span>
+            <a href="${url}" target="_blank" rel="noopener noreferrer" class="saved-playlist-chip-link">Spotify'da aç</a>
+        `;
+        parentDiv.appendChild(chip);
+    }
+
+    function renderActionCard(actionData, parentDiv, options = {}) {
         if (!actionData) return;
 
         const pName = actionData.playlistName || actionData.PlaylistName || "Müzik Listesi";
         const songs = actionData.songs || actionData.Songs || [];
-        const isAlreadySaved = (actionData.isExecuted && actionData.spotifyUrl) ||
-                               (actionData.status === 'Created' && actionData.spotifyUrl);
+        const isAlreadySaved = isActionAlreadySaved(actionData);
+
+        // Geçmiş sohbet yüklemesinde büyük "Kaydedildi" kartını tekrar gösterme
+        if (options.historyLoad && isAlreadySaved) {
+            renderSavedPlaylistChip(parentDiv, actionData);
+            return;
+        }
 
         const actionCard = document.createElement("div");
         actionCard.className = "ai-action-card fade-in";
@@ -1414,8 +1405,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     const messages = payload.messages || payload.Messages || (Array.isArray(payload) ? payload : []);
 
                     setChatTitle(title);
+                    await fetchAndCacheSessionPlaylist(sessionId);
                     document.dispatchEvent(new CustomEvent('sessionChanged', { detail: { sessionId: sessionId } }));
-                    fetchAndCacheSessionPlaylist(sessionId);
 
                     // Clear skeletons before rendering real messages
                     chatContainer.innerHTML = "";
@@ -1441,10 +1432,9 @@ document.addEventListener('DOMContentLoaded', () => {
                             const msgDiv = renderMessage(mRole, mText, false, null, mId);
                             chatContainer.appendChild(msgDiv);
 
-                            // Auto-show action card for last message if pending
                             if (index === messages.length - 1 && isActionable && hasAction) {
-                                renderActionCard(actionData, msgDiv);
-                                if (actionData && actionData.status !== 'Created') {
+                                renderActionCard(actionData, msgDiv, { historyLoad: true });
+                                if (actionData && !isActionAlreadySaved(actionData)) {
                                     prefetchMatchSongs(actionData);
                                 }
                             }

@@ -20,10 +20,11 @@
     <IISExpressAnonymousAuthentication>enabled</IISExpressAnonymousAuthentication>
     <IISExpressWindowsAuthentication>disabled</IISExpressWindowsAuthentication>
     <IISExpressUseClassicPipelineMode>false</IISExpressUseClassicPipelineMode>
-    <UseGlobalApplicationHostFile />
+    <!-- false: proje .vs/config/applicationhost.config kullanır (127.0.0.1:44365 binding); global dosyada Invalid Hostname olur -->
+    <UseGlobalApplicationHostFile>false</UseGlobalApplicationHostFile>
     <NuGetPackageImportStamp>
     </NuGetPackageImportStamp>
-    <IISExpressSSLPort>44363</IISExpressSSLPort>
+    <IISExpressSSLPort>44365</IISExpressSSLPort>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugSymbols>true</DebugSymbols>
@@ -259,6 +260,7 @@
     </Content>
     <Content Include="styles\chat-style.css" />
     <Content Include="styles\playlist-panel.css" />
+    <Content Include="Scripts\moodify-ui.js" />
     <Content Include="Scripts\chat.js" />
     <Content Include="Scripts\playlist-panel.js" />
     <Content Include="Scripts\social-card.js" />
@@ -275,11 +277,14 @@
     <Compile Include="Infrastructure\AiConfig.cs" />
     <Compile Include="Infrastructure\RateLimiter.cs" />
     <Compile Include="Infrastructure\RequestContext.cs" />
+    <Compile Include="Infrastructure\SpotifyPlaylistIdHelper.cs" />
     <Compile Include="DTOs\ApiResponse\ApiResponse.cs" />
     <Compile Include="Models\User.cs" />
     <Compile Include="DTOs\Login\AuthResult.cs" />
     <Compile Include="DTOs\Login\LoginRequest.cs" />
     <Compile Include="DTOs\Spotify\SpotifyTrack.cs" />
+    <Compile Include="DTOs\Spotify\RemovePlaylistTracksRequest.cs" />
+    <Compile Include="DTOs\Spotify\PlayerPlayRequest.cs" />
     <Compile Include="DTOs\Spotify\SpotifySearchResponse.cs" />
     <Compile Include="Repositories\UserRepository.cs" />
     <Compile Include="Services\AuthService.cs" />
@@ -420,9 +425,9 @@
         <WebProjectProperties>
           <UseIIS>True</UseIIS>
           <AutoAssignPort>False</AutoAssignPort>
-          <DevelopmentServerPort>44363</DevelopmentServerPort>
+          <DevelopmentServerPort>44365</DevelopmentServerPort>
           <DevelopmentServerVPath>/</DevelopmentServerVPath>
-          <IISUrl>http://127.0.0.1:44363/</IISUrl>
+          <IISUrl>http://127.0.0.1:44365/</IISUrl>
           <NTLMAuthentication>False</NTLMAuthentication>
           <UseCustomServer>False</UseCustomServer>
           <CustomServerUrl>

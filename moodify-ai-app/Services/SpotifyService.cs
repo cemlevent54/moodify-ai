@@ -10,6 +10,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using NLog;
 using moodify_ai_app.DTOs.Spotify;
 using moodify_ai_app.Infrastructure;
@@ -35,7 +36,7 @@ namespace moodify_ai_app.Services
             string scopesPlain = EnvReader.SpotifyPlaybackScopes;
             if (string.IsNullOrWhiteSpace(scopesPlain))
             {
-                scopesPlain = "playlist-modify-public playlist-modify-private user-read-private user-read-email user-library-modify user-library-read";
+                scopesPlain = "playlist-modify-public playlist-modify-private playlist-read-private playlist-read-collaborative user-read-private user-read-email user-library-modify user-library-read";
             }
 
             var redirectUri = HttpUtility.UrlEncode(redirectUriValue.Trim());
@@ -76,7 +77,10 @@ namespace moodify_ai_app.Services
                     throw new Exception($"Spotify token exchange failed: {responseContent}");
                 }
 
-                return JsonConvert.DeserializeObject<SpotifyTokenResponse>(responseContent);
+                var tokens = JsonConvert.DeserializeObject<SpotifyTokenResponse>(responseContent);
+                if (tokens != null && !string.IsNullOrWhiteSpace(tokens.Scope))
+                    _logger.Info($"Spotify code exchange scopes: {tokens.Scope}");
+                return tokens;
             }
         }
 
@@ -104,7 +108,10 @@ namespace moodify_ai_app.Services
                     throw new Exception($"Failed to refresh Spotify token: {responseContent}");
                 }
 
-                return JsonConvert.DeserializeObject<SpotifyTokenResponse>(responseContent);
+                var tokens = JsonConvert.DeserializeObject<SpotifyTokenResponse>(responseContent);
+                if (tokens != null && !string.IsNullOrWhiteSpace(tokens.Scope))
+                    _logger.Info($"Spotify refresh token scopes: {tokens.Scope}");
+                return tokens;
             }
         }
 
@@ -206,7 +213,9 @@ namespace moodify_ai_app.Services
                 if (!createRes.IsSuccessStatusCode) throw new Exception($"Playlist creation failed: {createContent}");
 
                 var playlistData = JsonConvert.DeserializeObject<dynamic>(createContent);
-                string playlistId = playlistData.id;
+                string playlistId = SpotifyPlaylistIdHelper.Normalize((string)playlistData.id);
+                if (string.IsNullOrEmpty(playlistId))
+                    throw new Exception($"Playlist creation returned no id. Response: {createContent}");
 
                 // 3. Wait a bit (Spotify sync delay)
                 await Task.Delay(1000);
@@ -239,7 +248,7 @@ namespace moodify_ai_app.Services
                 client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
                 var body = new { uris = uris };
                 var res = await client.PostAsync(
-                    $"https://api.spotify.com/v1/playlists/{playlistId}/tracks",
+                    $"https://api.spotify.com/v1/playlists/{playlistId}/items",
                     new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json"));
 
                 if (!res.IsSuccessStatusCode)
@@ -394,6 +403,343 @@ namespace moodify_ai_app.Services
                 throw new InvalidOperationException("Spotify connection required.");
             }
             return await SearchTracksMultiAsync(accessToken, query, limit);
+        }
+
+        public sealed class PlaylistTracksResult
+        {
+            public List<SpotifyTrack> Tracks { get; set; } = new List<SpotifyTrack>();
+            public bool Forbidden { get; set; }
+            public string ForbiddenHint { get; set; }
+        }
+
+        public async Task<PlaylistTracksResult> GetPlaylistTracksAsync(string accessToken, string playlistId, int limit = 50)
+        {
+            var result = new PlaylistTracksResult();
+            if (string.IsNullOrWhiteSpace(playlistId) || string.IsNullOrEmpty(accessToken))
+                return result;
+
+            playlistId = playlistId.Trim().Split('?')[0];
+            if (limit <= 0) limit = 50;
+            if (limit > 50) limit = 50;
+
+            using (var client = new HttpClient())
+            {
+                client.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+
+                // additional_types=track — fields filtresi yeni API'de boş item döndürebiliyor
+                var url = $"https://api.spotify.com/v1/playlists/{Uri.EscapeDataString(playlistId)}/items?limit={limit}&additional_types=track";
+                HttpResponseMessage response;
+                try
+                {
+                    response = await client.GetAsync(url);
+                    if (response.StatusCode == System.Net.HttpStatusCode.NotFound
+                        || response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    {
+                        response.Dispose();
+                        var legacyUrl = $"https://api.spotify.com/v1/playlists/{Uri.EscapeDataString(playlistId)}/tracks?limit={limit}&additional_types=track";
+                        response = await client.GetAsync(legacyUrl);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, $"GetPlaylistTracksAsync: HTTP failed playlistId={playlistId}");
+                    return result;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    var err = await response.Content.ReadAsStringAsync();
+                    if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    {
+                        result.Forbidden = true;
+                        result.ForbiddenHint = await DescribePlaylist403Async(client, accessToken, playlistId);
+                        _logger.Warn($"GetPlaylistTracksAsync: 403 Forbidden playlistId={playlistId} hint={result.ForbiddenHint} body={err}");
+                    }
+                    else
+                    {
+                        _logger.Warn($"GetPlaylistTracksAsync: status={(int)response.StatusCode} playlistId={playlistId} body={err}");
+                    }
+                    return result;
+                }
+
+                var body = await response.Content.ReadAsStringAsync();
+                JObject parsed;
+                try
+                {
+                    parsed = JObject.Parse(body);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, "GetPlaylistTracksAsync: parse failed");
+                    return result;
+                }
+
+                var items = parsed["items"] as JArray;
+                if (items == null || items.Count == 0)
+                {
+                    var total = parsed["total"]?.Value<int?>();
+                    if (total.HasValue && total.Value > 0)
+                        _logger.Warn($"GetPlaylistTracksAsync: items empty but total={total.Value} playlistId={playlistId}");
+                    return result;
+                }
+
+                var results = new List<SpotifyTrack>();
+                foreach (var entry in items)
+                {
+                    var trackTok = ExtractTrackTokenFromPlaylistItem(entry);
+                    if (trackTok == null) continue;
+
+                    var mapped = MapSpotifyTrackFromJson(trackTok);
+                    if (mapped != null) results.Add(mapped);
+                }
+
+                if (results.Count == 0 && items.Count > 0)
+                    _logger.Warn($"GetPlaylistTracksAsync: {items.Count} playlist entries but 0 parsed tracks playlistId={playlistId}");
+
+                result.Tracks = results;
+                return result;
+            }
+        }
+
+        /// <summary>Playlist satırından track — hem legacy track hem 2026 item alanı.</summary>
+        private static JToken ExtractTrackTokenFromPlaylistItem(JToken entry)
+        {
+            if (entry == null) return null;
+
+            var legacy = entry["track"];
+            if (legacy != null && legacy.Type != JTokenType.Null)
+                return legacy;
+
+            var item = entry["item"];
+            if (item == null || item.Type == JTokenType.Null) return null;
+
+            var type = item["type"]?.ToString();
+            if (type == "track") return item;
+
+            return null;
+        }
+
+        private static SpotifyTrack MapSpotifyTrackFromJson(JToken track)
+        {
+            var uri = track["uri"]?.ToString();
+            var name = track["name"]?.ToString();
+            if (string.IsNullOrWhiteSpace(uri) || string.IsNullOrWhiteSpace(name))
+                return null;
+
+            string artistName = null;
+            var artists = track["artists"] as JArray;
+            if (artists != null && artists.Count > 0)
+            {
+                artistName = string.Join(", ",
+                    artists.Select(a => a["name"]?.ToString()).Where(n => !string.IsNullOrWhiteSpace(n)));
+            }
+
+            string albumImage = null;
+            string albumName = null;
+            var album = track["album"];
+            if (album != null)
+            {
+                albumName = album["name"]?.ToString();
+                var images = album["images"] as JArray;
+                if (images != null && images.Count > 0)
+                    albumImage = images[images.Count - 1]["url"]?.ToString() ?? images[0]["url"]?.ToString();
+            }
+
+            return new SpotifyTrack
+            {
+                Uri = uri,
+                Name = name,
+                Artist = artistName ?? "",
+                Album = albumName,
+                DurationMs = track["duration_ms"]?.Value<int?>() ?? 0,
+                AlbumImageUrl = albumImage
+            };
+        }
+
+        /// <summary>403 için kısa teşhis: sahiplik veya Development Mode allow list.</summary>
+        private static async Task<string> DescribePlaylist403Async(HttpClient client, string accessToken, string playlistId)
+        {
+            try
+            {
+                var meRes = await client.GetAsync("https://api.spotify.com/v1/me");
+                var meBody = await meRes.Content.ReadAsStringAsync();
+                if (!meRes.IsSuccessStatusCode)
+                    return "Web API /me erişilemedi — Spotify Developer Dashboard → User Management allow list'e e-postanı ekle (Development Mode).";
+
+                dynamic me = JsonConvert.DeserializeObject(meBody);
+                string myId = me?.id;
+
+                var plRes = await client.GetAsync(
+                    $"https://api.spotify.com/v1/playlists/{Uri.EscapeDataString(playlistId)}?fields=id,name,owner(id)");
+                var plBody = await plRes.Content.ReadAsStringAsync();
+                if (plRes.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    return "Playlist Web API ile okunamıyor — büyük olasılıkla Developer Dashboard → User Management'ta Spotify hesabın (e-posta) allow list'te değil.";
+
+                if (!plRes.IsSuccessStatusCode)
+                    return $"Playlist meta alınamadı ({(int)plRes.StatusCode}).";
+
+                dynamic pl = JsonConvert.DeserializeObject(plBody);
+                string ownerId = pl?.owner?.id;
+                string plName = pl?.name;
+                if (!string.IsNullOrEmpty(ownerId) && !string.IsNullOrEmpty(myId) && ownerId != myId)
+                    return $"Playlist başka bir Spotify hesabına ait (owner={ownerId}, sen={myId}, ad={plName}).";
+
+                return "Scope'lar token'da var; 403 devam ediyorsa Developer Dashboard allow list veya playlist ID uyuşmazlığını kontrol et.";
+            }
+            catch
+            {
+                return "403 teşhisi alınamadı.";
+            }
+        }
+
+        public async Task<PlaylistTracksResult> GetPlaylistTracksForUserAsync(Guid userId, string playlistId, int limit = 50)
+        {
+            var accessToken = await GetValidAccessTokenAsync(userId);
+            if (string.IsNullOrEmpty(accessToken))
+                throw new InvalidOperationException("Spotify connection required.");
+            return await GetPlaylistTracksAsync(accessToken, playlistId, limit);
+        }
+
+        /// <summary>
+        /// DELETE /v1/playlists/{playlist_id}/tracks — remove one or more tracks (max 100 per request).
+        /// </summary>
+        public async Task<bool> RemoveTracksFromPlaylistAsync(string accessToken, string playlistId, IList<string> trackUris)
+        {
+            if (string.IsNullOrWhiteSpace(accessToken) || string.IsNullOrWhiteSpace(playlistId)
+                || trackUris == null || trackUris.Count == 0)
+                return false;
+
+            playlistId = playlistId.Trim().Split('?')[0];
+            var uris = trackUris
+                .Where(u => !string.IsNullOrWhiteSpace(u))
+                .Select(u => u.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(100)
+                .Select(u => new { uri = u })
+                .ToList();
+
+            if (uris.Count == 0) return false;
+
+            var json = JsonConvert.SerializeObject(new { tracks = uris });
+            using (var client = new HttpClient())
+            {
+                client.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+
+                var url = $"https://api.spotify.com/v1/playlists/{Uri.EscapeDataString(playlistId)}/tracks";
+                var request = new HttpRequestMessage(HttpMethod.Delete, url)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+
+                HttpResponseMessage response;
+                try
+                {
+                    response = await client.SendAsync(request);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, $"RemoveTracksFromPlaylistAsync: HTTP failed playlistId={playlistId}");
+                    return false;
+                }
+
+                if (response.IsSuccessStatusCode)
+                    return true;
+
+                var err = await response.Content.ReadAsStringAsync();
+                _logger.Warn($"RemoveTracksFromPlaylistAsync: status={(int)response.StatusCode} playlistId={playlistId} body={err}");
+                return false;
+            }
+        }
+
+        public async Task<bool> RemoveTracksFromPlaylistForUserAsync(Guid userId, string playlistId, IList<string> trackUris)
+        {
+            var accessToken = await GetValidAccessTokenAsync(userId);
+            if (string.IsNullOrEmpty(accessToken))
+                throw new InvalidOperationException("Spotify connection required.");
+            return await RemoveTracksFromPlaylistAsync(accessToken, playlistId, trackUris);
+        }
+
+        /// <summary>
+        /// PUT /v1/me/player/play — start or transfer playback on a Web Playback SDK device.
+        /// </summary>
+        public async Task<bool> StartPlaybackAsync(
+            string accessToken,
+            string deviceId,
+            string contextUri = null,
+            int? offsetIndex = null,
+            string offsetTrackUri = null,
+            IList<string> trackUris = null)
+        {
+            if (string.IsNullOrWhiteSpace(accessToken) || string.IsNullOrWhiteSpace(deviceId))
+                return false;
+
+            object body;
+            if (trackUris != null && trackUris.Count > 0)
+            {
+                if (offsetIndex.HasValue)
+                    body = new { uris = trackUris, offset = new { position = offsetIndex.Value } };
+                else
+                    body = new { uris = trackUris };
+            }
+            else if (!string.IsNullOrWhiteSpace(contextUri))
+            {
+                var ctx = contextUri.Trim();
+                if (!string.IsNullOrWhiteSpace(offsetTrackUri))
+                    body = new { context_uri = ctx, offset = new { uri = offsetTrackUri.Trim() } };
+                else if (offsetIndex.HasValue)
+                    // Spotify API expects offset.position (not "index")
+                    body = new { context_uri = ctx, offset = new { position = offsetIndex.Value } };
+                else
+                    body = new { context_uri = ctx };
+            }
+            else
+            {
+                return false;
+            }
+
+            var json = JsonConvert.SerializeObject(body);
+            using (var client = new HttpClient())
+            {
+                client.DefaultRequestHeaders.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+
+                var url = $"https://api.spotify.com/v1/me/player/play?device_id={Uri.EscapeDataString(deviceId.Trim())}";
+                var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+                HttpResponseMessage response;
+                try
+                {
+                    response = await client.PutAsync(url, content);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn(ex, $"StartPlaybackAsync: HTTP failed deviceId={deviceId}");
+                    return false;
+                }
+
+                if (response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.NoContent)
+                    return true;
+
+                var err = await response.Content.ReadAsStringAsync();
+                _logger.Warn($"StartPlaybackAsync: status={(int)response.StatusCode} deviceId={deviceId} body={err}");
+                return false;
+            }
+        }
+
+        public async Task<bool> StartPlaybackForUserAsync(
+            Guid userId,
+            string deviceId,
+            string contextUri = null,
+            int? offsetIndex = null,
+            string offsetTrackUri = null,
+            IList<string> trackUris = null)
+        {
+            var accessToken = await GetValidAccessTokenAsync(userId);
+            if (string.IsNullOrEmpty(accessToken))
+                throw new InvalidOperationException("Spotify connection required.");
+            return await StartPlaybackAsync(accessToken, deviceId, contextUri, offsetIndex, offsetTrackUri, trackUris);
         }
 
         // ============================================================

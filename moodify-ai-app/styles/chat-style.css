@@ -277,6 +277,36 @@ body {
     font-size: 1rem;
 }
 
+.saved-playlist-chip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(29, 185, 84, 0.1);
+    border: 1px solid rgba(29, 185, 84, 0.25);
+    font-size: 0.78rem;
+    color: #b3b3b3;
+}
+
+.saved-playlist-chip .material-symbols-rounded {
+    font-size: 18px !important;
+    color: #1db954;
+}
+
+.saved-playlist-chip-link {
+    color: #1db954;
+    font-weight: 600;
+    text-decoration: none;
+    margin-left: auto;
+}
+
+.saved-playlist-chip-link:hover {
+    text-decoration: underline;
+}
+
 .action-songs-preview {
     display: flex;
     flex-direction: column;
