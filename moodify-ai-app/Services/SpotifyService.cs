@@ -29,9 +29,20 @@ namespace moodify_ai_app.Services
                 throw new InvalidOperationException("SPOTIFY_REDIRECT_URI is missing in .env file. The application cannot proceed without a valid redirect URI.");
             }
 
+            // v2 scopes: SPOTIFY_PLAYBACK_SCOPES varsa onu kullan, yoksa v1 fallback.
+            // Bu sayede Aşama 3 Web Playback SDK ve Aşama 2 cover upload izinleri tek
+            // re-authorize ile alınıyor.
+            string scopesPlain = EnvReader.SpotifyPlaybackScopes;
+            if (string.IsNullOrWhiteSpace(scopesPlain))
+            {
+                scopesPlain = "playlist-modify-public playlist-modify-private user-read-private user-read-email user-library-modify user-library-read";
+            }
+
             var redirectUri = HttpUtility.UrlEncode(redirectUriValue.Trim());
-            var scopes = HttpUtility.UrlEncode("playlist-modify-public playlist-modify-private user-read-private user-read-email user-library-modify user-library-read");
-            
+            var scopes = HttpUtility.UrlEncode(scopesPlain.Trim());
+
+            _logger.Info($"Spotify authorize URL built. redirectUri='{redirectUriValue}', scopes='{scopesPlain}'");
+
             return $"https://accounts.spotify.com/authorize?response_type=code&client_id={clientId}&scope={scopes}&redirect_uri={redirectUri}&state={state}&show_dialog=true";
         }
 

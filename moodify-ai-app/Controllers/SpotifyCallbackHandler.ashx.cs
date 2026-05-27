@@ -17,16 +17,37 @@ namespace moodify_ai_app.Controllers
             var code = context.Request.QueryString["code"];
             var state = context.Request.QueryString["state"];
             var error = context.Request.QueryString["error"];
+            var errorDescription = context.Request.QueryString["error_description"];
+
+            // Tanı için tüm query string'i dump et (token/code dışı)
+            var queryDump = new System.Text.StringBuilder();
+            foreach (string key in context.Request.QueryString.AllKeys)
+            {
+                if (key == null) continue;
+                // code parametresi tek kullanımlık ama yine de loglamayalım
+                string val = key.Equals("code", StringComparison.OrdinalIgnoreCase)
+                    ? $"<{(context.Request.QueryString[key] ?? "").Length} chars>"
+                    : context.Request.QueryString[key];
+                queryDump.Append($"{key}={val}; ");
+            }
+            _logger.Info($"Spotify callback received. Host={context.Request.Url.Host}:{context.Request.Url.Port} Scheme={context.Request.Url.Scheme} Query=[ {queryDump} ]");
 
             if (!string.IsNullOrEmpty(error))
             {
-                _logger.Error($"Spotify callback error: {error}");
-                context.Response.Redirect("/settings?error=spotify_denied");
+                _logger.Error(
+                    $"Spotify callback returned error. error='{error}', error_description='{errorDescription}'. " +
+                    $"This came directly from Spotify's authorize endpoint. " +
+                    $"Olası sebepler: (1) app development modunda ve kullanıcı whitelist'te değil, " +
+                    $"(2) scope listesinde dashboard'ta tanımsız bir scope istendi, " +
+                    $"(3) Spotify tarafı geçici sorunu (15 dk sonra tekrar dene), " +
+                    $"(4) redirect_uri dashboard ile birebir uyuşmuyor.");
+                context.Response.Redirect($"/settings?error=spotify_denied&detail={Uri.EscapeDataString(errorDescription ?? error)}");
                 return;
             }
 
             if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(state))
             {
+                _logger.Warn($"Spotify callback missing code or state. code_present={!string.IsNullOrEmpty(code)}, state_present={!string.IsNullOrEmpty(state)}");
                 context.Response.Redirect("/settings?error=invalid_callback");
                 return;
             }
