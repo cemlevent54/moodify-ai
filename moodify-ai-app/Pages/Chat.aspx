@@ -22,8 +22,8 @@
     </form>
 
     <script src="/Scripts/moodify-ui.js?v=20260541"></script>
-    <script src="/Scripts/chat.js?v=20260541"></script>
-    <script src="/Scripts/playlist-panel.js?v=20260541"></script>
-    <script src="/Scripts/social-card.js?v=20260541"></script>
+    <script src="/Scripts/chat.js?v=20260544"></script>
+    <script src="/Scripts/playlist-panel.js?v=20260545"></script>
+    <script src="/Scripts/social-card.js?v=20260544"></script>
 </body>
 </html>

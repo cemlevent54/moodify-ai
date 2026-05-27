@@ -831,10 +831,112 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (hasAction && actionData) {
+            stashActionDataOnMessage(chatDiv, actionData);
             renderActionCard(actionData, chatDiv);
         }
 
         return chatDiv;
+    }
+
+    function stashActionDataOnMessage(chatDiv, actionData) {
+        if (!chatDiv || !actionData) return;
+        try {
+            chatDiv.dataset.actionData = encodeURIComponent(JSON.stringify(actionData));
+        } catch { /* ignore */ }
+    }
+
+    function parseActionDataFromMessage(chatDiv) {
+        const raw = chatDiv?.dataset?.actionData;
+        if (!raw) return null;
+        try {
+            return JSON.parse(decodeURIComponent(raw));
+        } catch {
+            return null;
+        }
+    }
+
+    function formatShareTrackLabel(track) {
+        if (typeof track === "string") return track.trim();
+        const name = track?.name || track?.Name || track?.title || track?.Title || track?.originalName || track?.OriginalName || "";
+        const artist = track?.artist || track?.Artist || "";
+        if (name && artist) return `${artist} – ${name}`;
+        return String(name || artist || "").trim();
+    }
+
+    async function fetchSessionPlaylistTrackLabels() {
+        if (!sessionPlaylist?.id || !currentChatId || currentChatId === "new-chat") return [];
+        try {
+            const url = `/api/spotify/playlist-tracks?playlistId=${encodeURIComponent(sessionPlaylist.id)}&limit=50&sessionId=${encodeURIComponent(currentChatId)}`;
+            const res = await fetch(url, {
+                headers: { Authorization: `Bearer ${authData.accessToken}` }
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) return [];
+            const data = json.data ?? json.Data ?? {};
+            const list = data.tracks ?? data.Tracks ?? [];
+            return list.map(formatShareTrackLabel).filter(Boolean);
+        } catch (e) {
+            console.debug("Share: session playlist tracks skipped", e);
+            return [];
+        }
+    }
+
+    async function collectSharePayload(chatDiv) {
+        const card = chatDiv?.querySelector(".ai-action-card");
+        const actionData = parseActionDataFromMessage(chatDiv);
+
+        const playlistName = card?.querySelector(".playlist-name")?.textContent?.trim()
+            || actionData?.playlistName || actionData?.PlaylistName
+            || sessionPlaylist?.name
+            || chatDiv?.querySelector(".message-text")?.textContent?.trim()?.split("\n")[0]?.slice(0, 60)
+            || "Moodify Önerisi";
+
+        let playlistUrl = card?.querySelector("a.btn-action.primary")?.getAttribute("href")
+            || actionData?.spotifyUrl || actionData?.SpotifyUrl
+            || sessionPlaylist?.url
+            || null;
+
+        let tracks = [];
+
+        const fromDom = Array.from(card?.querySelectorAll(".action-song-item span:last-child") || [])
+            .map((s) => s.textContent.trim())
+            .filter(Boolean);
+        if (fromDom.length) tracks = fromDom;
+
+        if (!tracks.length && actionData) {
+            const songs = actionData.songs || actionData.Songs || [];
+            tracks = songs.map(formatShareTrackLabel).filter(Boolean);
+        }
+
+        if (!tracks.length && actionData) {
+            const draftId = actionData.draftId || actionData.DraftId;
+            const entry = draftId ? matchCache.get(draftId) : null;
+            if (entry?.results?.length) {
+                tracks = entry.results.map(formatShareTrackLabel).filter(Boolean);
+            } else if (entry?.promise) {
+                try {
+                    const results = await entry.promise;
+                    if (results?.length) {
+                        tracks = results.map(formatShareTrackLabel).filter(Boolean);
+                    }
+                } catch { /* ignore */ }
+            }
+        }
+
+        if (!tracks.length) {
+            tracks = await fetchSessionPlaylistTrackLabels();
+        }
+
+        const moodTheme = extractMoodTheme(actionData)
+            || (chatArea?.className.match(/theme-(\w+)/)?.[1])
+            || "default";
+
+        return {
+            moodTheme,
+            playlistName,
+            tracks: tracks.slice(0, 5),
+            playlistUrl
+        };
     }
 
     // ===== Phase 3.B.4 — Regenerate + (Phase 3.B.5 share) buttons under AI bubbles =====
@@ -978,29 +1080,31 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function handleShareClick(chatDiv) {
-        // Defer to social-card.js (loaded separately). Pass mood theme + last action card data if present.
+    async function handleShareClick(chatDiv) {
         if (typeof window.openMoodifyShareCard !== "function") {
             showSnackbar("Paylaşım modülü yükleniyor, bir saniye sonra tekrar deneyin.", "warning");
             return;
         }
-        const card = chatDiv.querySelector(".ai-action-card");
-        const playlistName = card?.querySelector(".playlist-name")?.textContent?.trim()
-            || chatDiv.querySelector(".message-text")?.textContent?.trim()?.split("\n")[0]?.slice(0, 60)
-            || "Moodify Önerisi";
-        const songs = Array.from(card?.querySelectorAll(".action-song-item span:last-child") || [])
-            .map(s => s.textContent.trim())
-            .filter(Boolean)
-            .slice(0, 5);
-        const playlistUrl = card?.querySelector("a.btn-action.primary")?.getAttribute("href") || null;
-        const moodTheme = (chatArea?.className.match(/theme-(\w+)/)?.[1]) || "default";
 
-        window.openMoodifyShareCard({
-            moodTheme,
-            playlistName,
-            tracks: songs,
-            playlistUrl
-        });
+        const shareBtn = chatDiv.querySelector(".msg-action.share");
+        const shareBtnHtml = shareBtn?.innerHTML;
+        if (shareBtn) {
+            shareBtn.disabled = true;
+            shareBtn.innerHTML = '<span class="spinner small"></span><span class="msg-action-label">Hazırlanıyor...</span>';
+        }
+
+        try {
+            const payload = await collectSharePayload(chatDiv);
+            window.openMoodifyShareCard(payload);
+        } catch (e) {
+            console.error("Share payload failed", e);
+            showSnackbar("Paylaşım kartı hazırlanamadı.", "error");
+        } finally {
+            if (shareBtn) {
+                shareBtn.disabled = false;
+                shareBtn.innerHTML = shareBtnHtml;
+            }
+        }
     }
 
     function isActionAlreadySaved(actionData) {
@@ -1012,31 +1116,16 @@ document.addEventListener('DOMContentLoaded', () => {
         return !!url && (executed || status === 'Created');
     }
 
-    function renderSavedPlaylistChip(parentDiv, actionData) {
-        const url = actionData?.spotifyUrl || actionData?.SpotifyUrl || sessionPlaylist?.url;
-        if (!url || !parentDiv) return;
-        const chip = document.createElement('div');
-        chip.className = 'saved-playlist-chip';
-        chip.innerHTML = `
-            <span class="material-symbols-rounded" aria-hidden="true">check_circle</span>
-            <span class="saved-playlist-chip-text">Bu sohbetin playlist'i Spotify'da.</span>
-            <a href="${url}" target="_blank" rel="noopener noreferrer" class="saved-playlist-chip-link">Spotify'da aç</a>
-        `;
-        parentDiv.appendChild(chip);
-    }
-
     function renderActionCard(actionData, parentDiv, options = {}) {
         if (!actionData) return;
+        stashActionDataOnMessage(parentDiv, actionData);
 
         const pName = actionData.playlistName || actionData.PlaylistName || "Müzik Listesi";
         const songs = actionData.songs || actionData.Songs || [];
         const isAlreadySaved = isActionAlreadySaved(actionData);
 
-        // Geçmiş sohbet yüklemesinde büyük "Kaydedildi" kartını tekrar gösterme
-        if (options.historyLoad && isAlreadySaved) {
-            renderSavedPlaylistChip(parentDiv, actionData);
-            return;
-        }
+        // Geçmiş sohbet yüklemesinde kayıtlı playlist kartını/chip'i tekrar gösterme
+        if (options.historyLoad && isAlreadySaved) return;
 
         const actionCard = document.createElement("div");
         actionCard.className = "ai-action-card fade-in";

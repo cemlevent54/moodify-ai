@@ -31,6 +31,66 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('sessionChanged', (e) => {
         const sessionId = e.detail?.sessionId || null;
         currentSessionId = sessionId;
+        onSessionChanged(sessionId);
+    });
+
+    // Refresh panel after a new playlist save — auto-open if closed
+    document.addEventListener('playlistCreated', () => {
+        if (!currentSessionId) return;
+        setPanelOpen(true);
+        resetPanelState();
+        loadSessionPlaylist(currentSessionId);
+    });
+
+    let panelLoadGeneration = 0;
+    /** Sohbet değişince SDK'daki eski parçayı UI'a yansıtma; kullanıcı play'e basana kadar. */
+    let suppressForeignSdkSync = false;
+
+    function resetPlayerUiIdle(host) {
+        if (!host) return;
+        const trackEl = host.querySelector('[data-track-name]');
+        const artistEl = host.querySelector('[data-track-artist]');
+        const iconEl = host.querySelector('[data-play-icon]');
+        const fillEl = host.querySelector('[data-progress-fill]');
+        const artImg = host.querySelector('[data-track-art]');
+        const artFallback = host.querySelector('[data-track-art-fallback]');
+        if (trackEl) trackEl.textContent = 'Play\'e basın veya listeden bir şarkı seçin';
+        if (artistEl) artistEl.textContent = '';
+        if (iconEl) iconEl.textContent = 'play_arrow';
+        if (fillEl) fillEl.style.width = '0%';
+        updateTrackArt(artImg, artFallback, '');
+        highlightActiveTrack(host, null);
+        currentTrackIndex = -1;
+        panelUriQueueActive = false;
+    }
+
+    async function pausePanelPlayback() {
+        if (webPlayer) {
+            try { await webPlayer.pause(); } catch { /* ignore */ }
+        }
+    }
+
+    function resetPanelState() {
+        panelLoadGeneration++;
+        suppressForeignSdkSync = true;
+        cachedPlaylistTracks = [];
+        currentTrackIndex = -1;
+        panelUriQueueActive = false;
+        playRequestSeq = 0;
+        activePlaylistId = null;
+
+        if (progressTimer) {
+            clearInterval(progressTimer);
+            progressTimer = null;
+        }
+
+        pausePanelPlayback();
+        activePlayerHost = null;
+    }
+
+    /** Sohbet değişince panel içeriğini sıfırla (panel açık/kapalı fark etmez). */
+    function onSessionChanged(sessionId) {
+        resetPanelState();
 
         if (!chatLayout.classList.contains('panel-open')) return;
 
@@ -39,24 +99,21 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             renderState('empty-session');
         }
-    });
-
-    // Refresh panel after a new playlist save — auto-open if closed
-    document.addEventListener('playlistCreated', () => {
-        if (!currentSessionId) return;
-        setPanelOpen(true);
-        loadSessionPlaylist(currentSessionId);
-    });
+    }
 
     // --- Data ---
     async function loadSessionPlaylist(sessionId) {
+        const loadGen = panelLoadGeneration;
         renderState('loading');
         try {
             const authData = JSON.parse(localStorage.getItem('moodify_auth') || 'null');
             const res = await fetch(`/api/chat/session-playlist?sessionId=${sessionId}`, {
                 headers: { 'Authorization': `Bearer ${authData?.accessToken}` }
             });
+            if (loadGen !== panelLoadGeneration) return;
+
             const result = await res.json();
+            if (loadGen !== panelLoadGeneration) return;
 
             const success = result.success !== undefined ? result.success : result.Success;
             const data    = result.data    !== undefined ? result.data    : result.Data;
@@ -66,10 +123,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!data || !data.spotifyPlaylistId) {
                 renderState('empty-playlist');
             } else {
-                renderMainPlaylist(data);
+                renderMainPlaylist(data, loadGen);
             }
         } catch {
-            renderState('error');
+            if (loadGen === panelLoadGeneration) renderState('error');
         }
     }
 
@@ -79,7 +136,9 @@ document.addEventListener('DOMContentLoaded', () => {
         return String(id).trim().split('?')[0];
     }
 
-    function renderMainPlaylist(pl) {
+    function renderMainPlaylist(pl, loadGen) {
+        if (loadGen != null && loadGen !== panelLoadGeneration) return;
+
         cachedPlaylistTracks = [];
         currentTrackIndex = -1;
         playRequestSeq = 0;
@@ -121,8 +180,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (id) {
             const trackListRoot = card.querySelector('[data-panel-tracklist]');
-            loadPanelTrackList(trackListRoot, id, card.querySelector('.panel-player-host'));
-            mountWebPlayer(card.querySelector('.panel-player-host'), id);
+            const gen = loadGen ?? panelLoadGeneration;
+            loadPanelTrackList(trackListRoot, id, card.querySelector('.panel-player-host'), gen);
+            mountWebPlayer(card.querySelector('.panel-player-host'), id, gen);
         }
     }
 
@@ -473,12 +533,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    async function loadPanelTrackList(trackListRoot, playlistId, playerHost) {
+    async function loadPanelTrackList(trackListRoot, playlistId, playerHost, loadGen) {
         const listEl = trackListRoot?.querySelector('[data-panel-tracklist-items]');
         if (!listEl) return;
+        const gen = loadGen ?? panelLoadGeneration;
         try {
             const fetched = await fetchPlaylistTracks(playlistId, currentSessionId);
+            if (gen !== panelLoadGeneration) return;
+
             cachedPlaylistTracks = await resolvePanelTrackUris(fetched.tracks);
+            if (gen !== panelLoadGeneration) return;
             currentTrackIndex = -1;
             panelUriQueueActive = false;
             renderTrackListItems(listEl, cachedPlaylistTracks, {
@@ -487,21 +551,32 @@ document.addEventListener('DOMContentLoaded', () => {
                 },
                 onRemove: (index, track) => removeTrackFromPlaylist(playlistId, index, track, trackListRoot, playerHost)
             });
-            if (playerHost) syncPlayerStateSoon(playerHost, 3).catch(() => {});
+            if (playerHost && gen === panelLoadGeneration) {
+                if (suppressForeignSdkSync) {
+                    resetPlayerUiIdle(playerHost);
+                    pausePanelPlayback();
+                } else {
+                    syncPlayerStateSoon(playerHost, 3).catch(() => {});
+                }
+            }
         } catch (e) {
+            if (gen !== panelLoadGeneration) return;
             console.warn('Panel track list failed', e);
             const msg = e?.message || 'Şarkı listesi yüklenemedi.';
             listEl.innerHTML = `<li class="web-player-tracklist-empty panel-tracklist-error">${escHtml(msg)} <a href="/settings">Ayarlar</a></li>`;
         }
     }
 
-    async function mountWebPlayer(host, playlistId) {
+    async function mountWebPlayer(host, playlistId, loadGen) {
         if (!host) return;
+        const gen = loadGen ?? panelLoadGeneration;
         activePlayerHost = host;
         activePlaylistId = playlistId;
         try {
             await loadSpotifySdk();
+            if (gen !== panelLoadGeneration) return;
         } catch (e) {
+            if (gen !== panelLoadGeneration) return;
             renderFallbackIframe(host, playlistId, 'Tam oynatıcı yüklenemedi — Spotify embed kullanılıyor.');
             return;
         }
@@ -509,7 +584,9 @@ document.addEventListener('DOMContentLoaded', () => {
         let token;
         try {
             token = await fetchSpotifyToken();
+            if (gen !== panelLoadGeneration) return;
         } catch (err) {
+            if (gen !== panelLoadGeneration) return;
             if (err.message === 'SPOTIFY_NOT_CONNECTED') {
                 renderFallbackIframe(host, playlistId, 'Tam oynatıcı için Spotify hesabını bağla.');
             } else if (err.message === 'RATE_LIMITED') {
@@ -533,6 +610,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 webPlayer.addListener('ready', ({ device_id }) => {
                     webDeviceId = device_id;
+                    if (gen !== panelLoadGeneration) return;
                     if (activePlayerHost) renderPlayerUI(activePlayerHost, playlistId, 'ready');
                 });
                 webPlayer.addListener('not_ready', () => {
@@ -540,6 +618,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
                 webPlayer.addListener('player_state_changed', (state) => {
                     if (!state || !activePlayerHost) return;
+                    if (activePlayerHost.closest('#playlist-panel-body') == null) return;
                     syncStateToUI(activePlayerHost, state);
                 });
                 webPlayer.addListener('initialization_error', ({ message }) => {
@@ -558,9 +637,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
             } else {
-                renderPlayerUI(host, playlistId, webDeviceId ? 'ready' : 'connecting');
+                if (gen === panelLoadGeneration) {
+                    renderPlayerUI(host, playlistId, webDeviceId ? 'ready' : 'connecting');
+                }
             }
         } catch (err) {
+            if (gen !== panelLoadGeneration) return;
             console.error('Spotify SDK boot failed', err);
             renderFallbackIframe(host, playlistId, 'Beklenmeyen oynatıcı hatası — embed kullanılıyor.');
         }
@@ -604,8 +686,12 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
         `;
         wirePlayerControls(host, playlistId);
-        // Çubuk ve liste: yalnızca SDK gerçek oynatma durumunu yansıtır (syncStateToUI)
-        syncPlayerStateSoon(host, 4).catch(() => {});
+        if (suppressForeignSdkSync) {
+            resetPlayerUiIdle(host);
+            pausePanelPlayback();
+        } else {
+            syncPlayerStateSoon(host, 4).catch(() => {});
+        }
     }
 
     function setNowPlayingPreview(host, track, subtitle) {
@@ -662,6 +748,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function playTrackAt(host, playlistId, index, track, options = {}) {
+        suppressForeignSdkSync = false;
         playlistId = normalizePlaylistId(playlistId);
         const isSkip = !!options.isSkip;
         const now = Date.now();
@@ -788,6 +875,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         playBtn?.addEventListener('click', async () => {
             if (!(await ensureDeviceReady())) return;
+            suppressForeignSdkSync = false;
             const state = await webPlayer.getCurrentState().catch(() => null);
             if (!state || !state.track_window?.current_track) {
                 const startIdx = currentTrackIndex >= 0 ? currentTrackIndex : 0;
@@ -846,8 +934,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const track = state.track_window?.current_track;
         if (track) {
-            const artist = (track.artists || []).map((a) => a.name).join(', ');
             const idx = findTrackIndexForSdkTrack(track);
+            const foreignTrack = cachedPlaylistTracks.length > 0 && idx < 0;
+            if (foreignTrack || (suppressForeignSdkSync && idx < 0)) {
+                resetPlayerUiIdle(host);
+                if (!state.paused) pausePanelPlayback();
+                return;
+            }
+
+            const artist = (track.artists || []).map((a) => a.name).join(', ');
             if (idx >= 0) currentTrackIndex = idx;
 
             const cached = idx >= 0 ? cachedPlaylistTracks[idx] : null;

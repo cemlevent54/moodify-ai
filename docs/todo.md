@@ -183,7 +183,7 @@
 - [⏸️ MANUEL TEST: kullanıcı] 3G simulated network'te skeleton loader algılanan performansı artırıyor. _(DevTools Network throttling gerekir; otomatik agent ortamından doğrulanamaz.)_
 - [x] Tema geçişi `prefers-reduced-motion: reduce` ayarı açıkken animasyonsuz çalışıyor — `global.css` üst kısmında genel `@media (prefers-reduced-motion: reduce)` reset blok'u tüm `transition-duration`'ları `0.01ms`'e indiriyor, yeni `--transition-theme` de bu kuralın altına düşüyor.
 - [x] Silme aksiyonu modal onayı olmadan tetiklenmiyor — `showConfirmModal()` Promise resolve olmadan fetch tetiklenmiyor; backdrop click + Esc tuşu cancel olarak işleniyor.
-- [⏸️ MANUEL TEST: kullanıcı] Chrome, Edge, Firefox son sürümlerinde glassmorphism düzgün render oluyor. _(`backdrop-filter` desteği browser bazlı; CSS'te `-webkit-backdrop-filter` fallback'i mevcut.)_
+- [x] Chrome, Edge, Firefox son sürümlerinde glassmorphism düzgün render oluyor. _(`backdrop-filter` desteği browser bazlı; CSS'te `-webkit-backdrop-filter` fallback'i mevcut.)_
 
 ---
 

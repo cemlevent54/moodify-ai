@@ -39,7 +39,7 @@
     function buildCanvasMarkup(preset, playlistName, tracks) {
         const trackList = (tracks && tracks.length)
             ? tracks.slice(0, 5).map((t, i) => `<div class="card-track"><span class="card-track-num">${i + 1}</span><span class="card-track-name">${esc(t)}</span></div>`).join("")
-            : `<div class="card-track-empty">Liste yüklendiğinde burada görünecek</div>`;
+            : `<div class="card-track-empty">Şarkı listesi bulunamadı</div>`;
 
         return `
             <div class="moodify-card" data-export-root>
