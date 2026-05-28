@@ -1,8 +1,8 @@
 # Moodify AI
 
-Moodify AI, kullanicilarin ruh haline, dinleme tercihlerine ve anlik duygusal durumlarina gore kisisellestirilmis muzik onerileri sunan yapay zeka destekli bir web platformudur. Buyuk Dil Modelleri (LLM), dogal dil isleme (NLP) tabanli semantik analizler ve Spotify API entegrasyonunu birlestirerek dijital muzik platformlarindaki muzik bulma zorlugunu (bilgi asiri yuklemesi ve secim felci) gidermeyi hedefler.
+Moodify AI, kullanicilarin ruh haline, dinleme tercihnerine ve anlik duygusal durumlarina gore kisisellestirilmis muzik onerileri sunan yapay zeka destekli bir web platformudur. Buyuk Dil Modelleri (LLM), dogal dil isleme (NLP) tabanli semantik analizler ve Spotify API entegrasyonunu birlestirerek dijital muzik platformlarindaki muzik bulma zorlugunu (bilgi asiri yuklemesi ve secim felci) gidermeyi hedefler.
 
-## 📋 İçindekiler
+## İçindekiler
 
 - [📖 Proje Hakkında ve Giriş](#proje-hakkında-ve-giriş)
 - [✨ Özellikler](#özellikler)
@@ -20,13 +20,13 @@ Moodify AI, kullanicilarin ruh haline, dinleme tercihlerine ve anlik duygusal du
 
 ---
 
-### 📖 Proje Hakkında ve Giriş
+### Proje Hakkında ve Giriş
 
 Moodify AI, klasik muzik dinleme deneyimini pasif bir tuketimden interaktif, akilli ve diyalogsal bir kurasyon surecine donusturur. Kullanici sohbet arayuzune dogal dilde hislerini yazdiginda, sistem kullanicinin duygu durumunu analiz eder, uygun bir oynatma listesi sentezler ve bunu Spotify uzerinde otomatik olarak olusturur. Sunucu tarafında ruh haline gore dinamik olarak üretilen kapak gorselleri ve tarayici tabanli medya oynatici (Spotify Web Playback SDK) ile butuncul ve premium bir muzik deneyimi sunar.
 
 ---
 
-### ✨ Özellikler
+### Özellikler
 
 - 💬 **Diyalogsal AI Muzik Onerisi:** LLM (Google Gemini / OpenRouter) destekli, kullanici mesajlarindan anlik duygu analizi ve muzik kurasyonu yapan sohbet arayuzu.
 - 🎵 **Spotify OAuth 2.0 Entegrasyonu:** Authorization Code Flow ile kullanici profili baglama, izin yonetimi ve guvenli veri senkronizasyonu.
@@ -39,15 +39,15 @@ Moodify AI, klasik muzik dinleme deneyimini pasif bir tuketimden interaktif, aki
 
 ---
 
-### 🔧 Kullanılan Teknolojiler
+### Kullanılan Teknolojiler
 
-#### 🖥️ Ön Yüz (Frontend)
+#### Ön Yüz (Frontend)
 
 - **HTML5 & Vanilla JavaScript (ES6+):** Asenkron diyalog yonetimi, asenkron AJAX API cagriları ve dinamik UI guncellemeleri.
 - **Vanilla CSS3:** HSL temelli renk paleti, koyu mod (dark mode) tasarımı, glassmorphism efektleri ve yumusak gecisli mikro animasyonlar.
 - **Spotify Web Playback SDK:** Tarayici tabanli ses akisi (audio streaming) motoru.
 
-#### 🧠 Arka Yüz ve Servisler (Backend & Services)
+#### Arka Yüz ve Servisler (Backend & Services)
 
 - **ASP.NET Web Forms (.NET Framework 4.8):** Uygulama mimarisi ve sunucu tarafı render modulleri (ASPX/ASCX).
 - **ASP.NET HTTP Handlers (.ashx):** JSON payload tabanli, sayfa yasam dongusu overhead'i olmayan yuksek performansli hafif API denetleyicileri.
@@ -57,16 +57,16 @@ Moodify AI, klasik muzik dinleme deneyimini pasif bir tuketimden interaktif, aki
 - **BCrypt.Net-Next:** Parola tuzlama ve tek yonlu guvenli hashleme.
 - **Microsoft.IdentityModel.JsonWebTokens:** Guvenli JWT ureteci ve imza dogrulayicisi.
 
-#### 🗄️ Veritabanı ve Altyapı (Database & Infrastructure)
+#### Veritabanı ve Altyapı (Database & Infrastructure)
 
 - **PostgreSQL (Supabase):** Iliskisel veritabani katmani (kullanicilar, diyaloglar, mesajlar, rate limitler ve playlist taslaklari).
 - **Npgsql:** PostgreSQL veritabani icin asenkron veri erisim saglayicisi (ADO.NET).
 
 ---
 
-### ⬇️ Kurulum Talimatları
+### Kurulum Talimatları
 
-#### 🗄️ Veritabanı Kurulumu (Göçler / Migrations)
+#### Veritabanı Kurulumu (Göçler / Migrations)
 
 Uygulamanın veritabanı yapisini kurmak icin `moodify-ai-app/Migrations` dizinindeki SQL dosyalari sirasiyla PostgreSQL veritabaninizda calistirilmalidir:
 
@@ -79,7 +79,7 @@ Uygulamanın veritabanı yapisini kurmak icin `moodify-ai-app/Migrations` dizini
 7. `007_add_spotify_scopes.sql` - Spotify izin detaylari
 8. `008_drop_unused_songs_tables.sql` - Kullanilmayan songs tablolarının drop edilmesi (sarki verisi playlist icindeki JSONB alaninda tutulmaktadir)
 
-#### 🔑 Çevre Değişkenleri Yapılandırması
+#### Çevre Değişkenleri Yapılandırması
 
 `moodify-ai-app` dizini icerisinde `.env` dosyasi olusturun ve `.env.example` dosyasini referans alarak asagidaki degiskenleri kendi anahtarlarinizla doldurun:
 
@@ -95,7 +95,7 @@ SPOTIFY_CLIENT_SECRET="your_spotify_client_secret"
 SPOTIFY_REDIRECT_URI="http://localhost:53372/Controllers/SpotifyCallbackHandler.ashx"
 ```
 
-#### 🚀 Uygulamayı Çalıştırma
+#### Uygulamayı Çalıştırma
 
 1. **Gereksinimler:** Windows isletim sistemi, .NET Framework 4.8 Runtime/Developer Pack ve Visual Studio IDE.
 2. **Projeyi Acma:** Visual Studio ile `moodify-ai-app` altindaki `.slnx` veya `.csproj` dosyasini acin.
@@ -104,7 +104,7 @@ SPOTIFY_REDIRECT_URI="http://localhost:53372/Controllers/SpotifyCallbackHandler.
 
 ---
 
-### 📁 Klasör Yapısı
+### Klasör Yapısı
 
 ```text
 moodify-ai/
@@ -131,7 +131,7 @@ moodify-ai/
 
 ---
 
-### 🖼️ Örnek Ekran Görüntüleri
+### Örnek Ekran Görüntüleri
 
 Moodify AI platformunun kullanıcı arayüzü akışına ait güncel ekran görüntüleri aşağıda listelenmiştir:
 
@@ -153,6 +153,6 @@ Moodify AI platformunun kullanıcı arayüzü akışına ait güncel ekran gör�
 
 ---
 
-### 👥 Katkıda Bulunanlar
+### Katkıda Bulunanlar
 
 - [Cem Levent](https://github.com/cemlevent54)
