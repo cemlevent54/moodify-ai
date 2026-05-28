@@ -126,7 +126,8 @@ namespace moodify_ai_app.Repositories
                            spotify_refresh_token,
                            username,
                            spotify_display_name,
-                           spotify_avatar_url
+                           spotify_avatar_url,
+                           spotify_scopes
                     FROM users
                     WHERE user_id = @userId";
                 using (var command = new NpgsqlCommand(query, connection))
@@ -141,7 +142,8 @@ namespace moodify_ai_app.Repositories
                                 RefreshToken       = reader.IsDBNull(1) ? null : reader.GetString(1),
                                 Username           = reader.IsDBNull(2) ? null : reader.GetString(2),
                                 SpotifyDisplayName = reader.IsDBNull(3) ? null : reader.GetString(3),
-                                SpotifyAvatarUrl   = reader.IsDBNull(4) ? null : reader.GetString(4)
+                                SpotifyAvatarUrl   = reader.IsDBNull(4) ? null : reader.GetString(4),
+                                SpotifyScopes      = reader.IsDBNull(5) ? null : reader.GetString(5)
                             };
                         }
                     }
@@ -169,7 +171,7 @@ namespace moodify_ai_app.Repositories
             finally { DbConnectionHelper.SafeClose(connection); }
         }
 
-        public bool UpdateSpotifyTokens(Guid userId, string spotifyUserId, string refreshToken, string displayName, string avatarUrl)
+        public bool UpdateSpotifyTokens(Guid userId, string spotifyUserId, string refreshToken, string displayName, string avatarUrl, string spotifyScopes)
         {
             NpgsqlConnection connection = null;
             try
@@ -182,7 +184,8 @@ namespace moodify_ai_app.Repositories
                     SET spotify_user_id       = @sid,
                         spotify_refresh_token = COALESCE(NULLIF(@token, ''), spotify_refresh_token),
                         spotify_display_name  = COALESCE(@displayName, spotify_display_name),
-                        spotify_avatar_url    = COALESCE(@avatarUrl,   spotify_avatar_url)
+                        spotify_avatar_url    = COALESCE(@avatarUrl,   spotify_avatar_url),
+                        spotify_scopes        = COALESCE(@scopes,      spotify_scopes)
                     WHERE user_id = @userId";
                 using (var command = new NpgsqlCommand(query, connection))
                 {
@@ -191,6 +194,7 @@ namespace moodify_ai_app.Repositories
                     command.Parameters.AddWithValue("@token", string.IsNullOrEmpty(refreshToken) ? (object)DBNull.Value : refreshToken);
                     command.Parameters.AddWithValue("@displayName", string.IsNullOrEmpty(displayName) ? (object)DBNull.Value : displayName);
                     command.Parameters.AddWithValue("@avatarUrl",   string.IsNullOrEmpty(avatarUrl)   ? (object)DBNull.Value : avatarUrl);
+                    command.Parameters.AddWithValue("@scopes",      string.IsNullOrEmpty(spotifyScopes) ? (object)DBNull.Value : spotifyScopes);
                     return command.ExecuteNonQuery() > 0;
                 }
             }
@@ -208,5 +212,6 @@ namespace moodify_ai_app.Repositories
         public string Username { get; set; }
         public string SpotifyDisplayName { get; set; }
         public string SpotifyAvatarUrl { get; set; }
+        public string SpotifyScopes { get; set; }
     }
 }

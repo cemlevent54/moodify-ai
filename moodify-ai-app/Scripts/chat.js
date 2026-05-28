@@ -540,6 +540,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const avatarUrl   = data.spotifyAvatarUrl   || data.SpotifyAvatarUrl;
             const username    = data.spotifyUsername    || data.SpotifyUsername;
             const isConnected = data.isConnected ?? data.IsConnected;
+            const needsReauth = data.needsReauthorization || data.NeedsReauthorization || false;
+
+            if (isConnected && needsReauth) {
+                showReauthBanner();
+            } else {
+                hideReauthBanner();
+            }
 
             if (sidebarUserName) {
                 if (isConnected && displayName) {
@@ -568,6 +575,38 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (e) {
             console.debug("Spotify profile fetch skipped:", e);
+        }
+    }
+
+    function showReauthBanner() {
+        let banner = document.getElementById("spotify-reauth-banner");
+        if (!banner) {
+            banner = document.createElement("div");
+            banner.id = "spotify-reauth-banner";
+            banner.className = "spotify-reauth-banner";
+            banner.innerHTML = `
+                <div class="reauth-content">
+                    <span class="material-symbols-rounded reauth-icon">warning</span>
+                    <span class="reauth-message">Spotify bağlantınızın izinleri güncel değil. Yeni oynatıcı ve kapak resmi özelliklerini kullanmak için lütfen bağlantıyı güncelleyin.</span>
+                </div>
+                <a href="/settings" class="reauth-btn">İzinleri Güncelle</a>
+            `;
+            const chatArea = document.querySelector(".chat-area");
+            if (chatArea) {
+                const topbar = chatArea.querySelector(".chat-topbar");
+                if (topbar) {
+                    topbar.after(banner);
+                } else {
+                    chatArea.prepend(banner);
+                }
+            }
+        }
+    }
+
+    function hideReauthBanner() {
+        const banner = document.getElementById("spotify-reauth-banner");
+        if (banner) {
+            banner.remove();
         }
     }
 
@@ -1545,19 +1584,7 @@ document.addEventListener('DOMContentLoaded', () => {
         sidebarUsername.innerText = authData.username || "Kullanıcı";
     }
 
-    if (logoutBtn) {
-        logoutBtn.addEventListener("click", () => {
-            const userId = authData ? authData.userId : null;
-            fetch('/api/auth/logout', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userId: userId })
-            }).finally(() => {
-                localStorage.removeItem("moodify_auth");
-                globalThis.location.href = "/login";
-            });
-        });
-    }
+
 
     async function processStream(reader, typingDiv, isNewChat) {
         const decoder = new TextDecoder();

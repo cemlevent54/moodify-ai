@@ -83,3 +83,70 @@
     background: #1ed760;
     color: #000000;
 }
+
+/* ==========================================================
+   Scopes Grid and Cards for Spotify Permissions
+   ========================================================== */
+.scopes-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 15px;
+    margin-top: 10px;
+}
+
+.scope-card {
+    background: var(--bg-elevated, #242424);
+    border: 1px solid var(--border-light, #2e2e2e);
+    border-radius: 12px;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: all 0.2s ease;
+}
+
+.scope-card:hover:not(.disabled) {
+    background: var(--bg-hover, #2e2e2e);
+    border-color: var(--primary-color, #1DB954);
+    box-shadow: 0 4px 12px rgba(29, 185, 84, 0.1);
+}
+
+.scope-card.disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    background: rgba(24, 24, 24, 0.5);
+}
+
+.scope-card-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.scope-card-header input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--primary-color, #1DB954);
+    cursor: pointer;
+}
+
+.scope-card.disabled .scope-card-header input[type="checkbox"] {
+    cursor: not-allowed;
+}
+
+.scope-card-header label {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text-primary, #ffffff);
+    cursor: pointer;
+}
+
+.scope-card.disabled .scope-card-header label {
+    cursor: not-allowed;
+}
+
+.scope-desc {
+    font-size: 0.8rem;
+    color: var(--text-muted, #a7a7a7);
+    line-height: 1.4;
+}

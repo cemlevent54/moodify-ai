@@ -29,7 +29,29 @@
         </a>
         <button type="button" id="logout-btn" class="logout-btn" aria-label="Hesaptan çıkış yap">
             <span class="material-symbols-rounded" aria-hidden="true">logout</span>
-            Çıkış Yap
+            <span>Çıkış Yap</span>
         </button>
     </div>
 </nav>
+
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        const sidebarLogoutBtn = document.getElementById("logout-btn");
+        if (sidebarLogoutBtn) {
+            sidebarLogoutBtn.addEventListener("click", () => {
+                const authDataStr = localStorage.getItem("moodify_auth");
+                const authData = authDataStr ? JSON.parse(authDataStr) : null;
+                const userId = authData ? (authData.userId || authData.UserId) : null;
+                
+                fetch('/api/auth/logout', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId: userId })
+                }).finally(() => {
+                    localStorage.removeItem("moodify_auth");
+                    window.location.href = "/login";
+                });
+            });
+        }
+    });
+</script>

@@ -118,7 +118,43 @@ namespace moodify_ai_app.Controllers
             };
             context.Response.Cookies.Add(stateCookie);
 
-            string authUrl = _spotifyService.GetSpotifyAuthUrl(state);
+            string customScopes = null;
+            if (context.Request.HttpMethod == "POST")
+            {
+                using (var reader = new System.IO.StreamReader(context.Request.InputStream, System.Text.Encoding.UTF8))
+                {
+                    string body = reader.ReadToEnd();
+                    if (!string.IsNullOrEmpty(body))
+                    {
+                        try
+                        {
+                            var reqObj = JsonConvert.DeserializeObject<SpotifyAuthorizeRequest>(body);
+                            if (reqObj != null && reqObj.Features != null && reqObj.Features.Count > 0)
+                            {
+                                var scopeList = new List<string> { "user-read-private", "user-read-email" }; // baseline
+                                foreach (var feature in reqObj.Features)
+                                {
+                                    if (feature == "playlists")
+                                        scopeList.AddRange(new[] { "playlist-modify-public", "playlist-modify-private", "playlist-read-private", "playlist-read-collaborative" });
+                                    else if (feature == "player")
+                                        scopeList.AddRange(new[] { "streaming", "user-modify-playback-state", "user-read-playback-state" });
+                                    else if (feature == "cover")
+                                        scopeList.Add("ugc-image-upload");
+                                    else if (feature == "library")
+                                        scopeList.AddRange(new[] { "user-library-modify", "user-library-read" });
+                                }
+                                customScopes = string.Join(" ", scopeList);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.Warn(ex, "Error parsing SpotifyAuthorizeRequest body");
+                        }
+                    }
+                }
+            }
+
+            string authUrl = _spotifyService.GetSpotifyAuthUrl(state, customScopes);
 
             if (context.Request.QueryString["redirect"] == "true")
             {
@@ -136,12 +172,20 @@ namespace moodify_ai_app.Controllers
         {
             context.Response.ContentType = "application/json";
             var status = _spotifyService.GetSpotifyStatus(user.UserId);
+            bool needsReauthorization = false;
+            if (status.IsConnected)
+            {
+                needsReauthorization = _spotifyService.CheckNeedsReauthorization(status.SpotifyScopes);
+            }
+
             context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new
             {
                 isConnected        = status.IsConnected,
                 spotifyUsername    = status.SpotifyUsername,
                 spotifyDisplayName = status.SpotifyDisplayName,
-                spotifyAvatarUrl   = status.SpotifyAvatarUrl
+                spotifyAvatarUrl   = status.SpotifyAvatarUrl,
+                needsReauthorization = needsReauthorization,
+                spotifyScopes      = status.SpotifyScopes
             })));
         }
 
@@ -215,6 +259,15 @@ namespace moodify_ai_app.Controllers
             {
                 context.Response.StatusCode = 403;
                 context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Spotify hesabınız bağlı değil.")));
+                return;
+            }
+
+            // Check if player permissions are missing
+            if (_spotifyService.CheckNeedsReauthorization(status.SpotifyScopes) && 
+                (string.IsNullOrEmpty(status.SpotifyScopes) || !status.SpotifyScopes.Contains("streaming")))
+            {
+                context.Response.StatusCode = 403;
+                context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("SPOTIFY_PLAYBACK_SCOPES_MISSING")));
                 return;
             }
 
@@ -712,5 +765,11 @@ namespace moodify_ai_app.Controllers
                 context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateError("Çalma listesi kaydedilirken beklenmeyen bir hata oluştu.")));
             }
         }
+    }
+
+    public class SpotifyAuthorizeRequest
+    {
+        [JsonProperty("features")]
+        public List<string> Features { get; set; }
     }
 }

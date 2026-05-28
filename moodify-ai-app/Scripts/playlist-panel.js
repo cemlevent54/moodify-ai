@@ -299,7 +299,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const res = await fetch('/api/spotify/token', {
             headers: moodifyAuthHeaders()
         });
-        if (res.status === 403) throw new Error('SPOTIFY_NOT_CONNECTED');
+        if (res.status === 403) {
+            const errJson = await res.json().catch(() => ({}));
+            const errMsg = errJson?.message ?? errJson?.Message ?? '';
+            if (errMsg === 'SPOTIFY_PLAYBACK_SCOPES_MISSING') {
+                throw new Error('SPOTIFY_PLAYBACK_SCOPES_MISSING');
+            }
+            throw new Error('SPOTIFY_NOT_CONNECTED');
+        }
         if (res.status === 429) throw new Error('RATE_LIMITED');
         if (!res.ok) throw new Error(`Token fetch failed: ${res.status}`);
         const json = await res.json();
@@ -589,6 +596,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (gen !== panelLoadGeneration) return;
             if (err.message === 'SPOTIFY_NOT_CONNECTED') {
                 renderFallbackIframe(host, playlistId, 'Tam oynatıcı için Spotify hesabını bağla.');
+            } else if (err.message === 'SPOTIFY_PLAYBACK_SCOPES_MISSING') {
+                renderFallbackIframe(host, playlistId, 'Oynatıcı izni eksik. Ayarlar sayfasından Oynatıcı iznini verip hesabınızı güncelleyin.');
             } else if (err.message === 'RATE_LIMITED') {
                 renderFallbackIframe(host, playlistId, 'Çok hızlı bağlanma denemesi — bir dakika sonra tekrar dene.');
             } else {

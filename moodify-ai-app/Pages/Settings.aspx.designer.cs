@@ -31,51 +31,6 @@ namespace moodify_ai_app.Pages {
         protected global::moodify_ai_app.Components.Sidebar SidebarControl;
         
         /// <summary>
-        /// lblSpotifyUsername control.
-        /// </summary>
-        /// <remarks>
-        /// Auto-generated field.
-        /// To modify move field declaration from designer file to code-behind file.
-        /// </remarks>
-        protected global::System.Web.UI.HtmlControls.HtmlGenericControl lblSpotifyUsername;
-        
-        /// <summary>
-        /// imgSpotifyAvatar control.
-        /// </summary>
-        /// <remarks>
-        /// Auto-generated field.
-        /// To modify move field declaration from designer file to code-behind file.
-        /// </remarks>
-        protected global::System.Web.UI.HtmlControls.HtmlImage imgSpotifyAvatar;
-        
-        /// <summary>
-        /// litSpotifyBadge control.
-        /// </summary>
-        /// <remarks>
-        /// Auto-generated field.
-        /// To modify move field declaration from designer file to code-behind file.
-        /// </remarks>
-        protected global::System.Web.UI.WebControls.Literal litSpotifyBadge;
-        
-        /// <summary>
-        /// btnConnectSpotify control.
-        /// </summary>
-        /// <remarks>
-        /// Auto-generated field.
-        /// To modify move field declaration from designer file to code-behind file.
-        /// </remarks>
-        protected global::System.Web.UI.WebControls.LinkButton btnConnectSpotify;
-        
-        /// <summary>
-        /// litBtnText control.
-        /// </summary>
-        /// <remarks>
-        /// Auto-generated field.
-        /// To modify move field declaration from designer file to code-behind file.
-        /// </remarks>
-        protected global::System.Web.UI.WebControls.Literal litBtnText;
-        
-        /// <summary>
         /// lblUsername control.
         /// </summary>
         /// <remarks>

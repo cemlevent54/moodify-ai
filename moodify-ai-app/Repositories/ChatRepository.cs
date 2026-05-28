@@ -628,7 +628,7 @@ namespace moodify_ai_app.Repositories
             try
             {
                 connection = DbConnectionHelper.OpenConnection();
-                // ON DELETE CASCADE on chat_sessions -> messages, playlists -> playlist_songs
+                // ON DELETE CASCADE on chat_sessions -> messages and playlists
                 // (defined in 001_initial_schema.sql) wipes the entire session subtree atomically.
                 // The user_id predicate is the IDOR guard: a row only deletes when the
                 // session truly belongs to the caller; otherwise 0 rows affected -> returns false.

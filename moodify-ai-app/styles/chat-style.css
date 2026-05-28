@@ -1459,3 +1459,77 @@ body {
 .user-info .user-avatar-fallback .material-symbols-rounded {
     font-size: 24px;
 }
+
+/* ==========================================================
+   Spotify Reauthorization Banner
+   ========================================================== */
+.spotify-reauth-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    background: rgba(255, 180, 0, 0.1);
+    border-bottom: 1px solid rgba(255, 180, 0, 0.2);
+    padding: 12px 20px;
+    font-size: 0.9rem;
+    color: #ffe699;
+    animation: slideDown 0.3s ease-out;
+}
+
+.reauth-content {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    line-height: 1.4;
+}
+
+.reauth-icon {
+    color: #ffb400;
+    font-size: 20px;
+    flex-shrink: 0;
+}
+
+.reauth-message {
+    font-weight: 500;
+}
+
+.reauth-btn {
+    background: #ffb400;
+    color: #121212;
+    border: none;
+    padding: 6px 16px;
+    border-radius: 20px;
+    font-weight: 600;
+    text-decoration: none;
+    font-size: 0.85rem;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+}
+
+.reauth-btn:hover {
+    background: #ffd066;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(255, 180, 0, 0.25);
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (max-width: 768px) {
+    .spotify-reauth-banner {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+    }
+    .reauth-btn {
+        align-self: flex-end;
+    }
+}
