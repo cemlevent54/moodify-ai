@@ -11,7 +11,7 @@ Moodify AI, kullanicilarin ruh haline, dinleme tercihnerine ve anlik duygusal du
   - [🧠 Arka Yüz ve Servisler (Backend & Services)](#arka-yüz-ve-servisler-backend--services)
   - [🗄️ Veritabanı ve Altyapı (Database & Infrastructure)](#veritabanı-ve-altyapı-database--infrastructure)
 - [⬇️ Kurulum Talimatları](#kurulum-talimatları)
-  - [🗄️ Veritabanı Kurulumu (Göçler / Migrations)](#veritabanı-kurulumu-göçler--migrations)
+  - [🗄️ Veritabanı Kurulumu (Migrations)](#veritabanı-kurulumu-migrations)
   - [🔑 Çevre Değişkenleri Yapılandırması](#çevre-değişkenleri-yapılandırması)
   - [🚀 Uygulamayı Çalıştırma](#uygulamayı-çalıştırma)
 - [📁 Klasör Yapısı](#klasör-yapısı)
@@ -66,7 +66,7 @@ Moodify AI, klasik muzik dinleme deneyimini pasif bir tuketimden interaktif, aki
 
 ### Kurulum Talimatları
 
-#### Veritabanı Kurulumu (Göçler / Migrations)
+#### Veritabanı Kurulumu (Migrations)
 
 Uygulamanın veritabanı yapisini kurmak icin `moodify-ai-app/Migrations` dizinindeki SQL dosyalari sirasiyla PostgreSQL veritabaninizda calistirilmalidir:
 
