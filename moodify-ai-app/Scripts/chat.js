@@ -1,3 +1,44 @@
+// ===== CC.4 — Frontend correlation id =====
+// Attach X-Request-Id to every same-origin fetch so the server can log it.
+// Runs immediately at script-load (before any fetch) and is idempotent.
+(function installMoodifyFetchInterceptor() {
+    if (typeof window === "undefined" || typeof window.fetch !== "function") return;
+    if (window.__moodifyFetchPatched) return;
+    window.__moodifyFetchPatched = true;
+
+    const HEADER = "X-Request-Id";
+    const newRequestId = () => {
+        if (window.crypto && typeof window.crypto.randomUUID === "function") {
+            return window.crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
+        }
+        return Math.random().toString(16).slice(2, 14).toUpperCase();
+    };
+    const isSameOrigin = (url) => {
+        try {
+            const u = new URL(url, window.location.origin);
+            return u.origin === window.location.origin;
+        } catch { return true; /* relative paths */ }
+    };
+
+    const original = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+        try {
+            const url = typeof input === "string" ? input : (input && input.url) || "";
+            if (!isSameOrigin(url)) return original(input, init);
+
+            init = init || {};
+            const headers = new Headers(init.headers || (typeof input !== "string" ? input.headers : undefined));
+            if (!headers.has(HEADER)) {
+                headers.set(HEADER, newRequestId());
+            }
+            init.headers = headers;
+            return original(input, init);
+        } catch {
+            return original(input, init);
+        }
+    };
+})();
+
 document.addEventListener('DOMContentLoaded', () => {
     // --- AUTH GUARD ---
     const authDataStr = localStorage.getItem("moodify_auth");
@@ -154,13 +195,381 @@ document.addEventListener('DOMContentLoaded', () => {
     const chatInput = document.querySelector("#chat-input");
     const sendButton = document.querySelector("#send-btn");
     const chatContainer = document.querySelector(".chat-container");
+    const chatArea = document.querySelector(".chat-area");
     const sidebarChatList = document.querySelector("#sidebar-chat-list");
     const newChatBtn = document.querySelector("#new-chat-btn");
     const logoutBtn = document.querySelector("#logout-btn");
     const sidebarUsername = document.querySelector("#sidebar-username");
-    
+    const sidebarUserName = document.querySelector("#sidebarUserName");
+    const sidebarUserAvatar = document.querySelector("#sidebarUserAvatar");
+    const sidebarUserAvatarFallback = document.querySelector("#sidebarUserAvatarFallback");
+
     let currentChatId = null;
     let sessionPlaylist = null; // { name, url, id } — session's Spotify playlist if one exists
+
+    // ===== Phase 1.B.2 — Dynamic Mood Theme =====
+    const VALID_THEMES = ["energy", "calm", "focus", "sad", "default"];
+
+    function applyMoodTheme(theme) {
+        if (!chatArea) return;
+        const safe = VALID_THEMES.includes(theme) ? theme : "default";
+        VALID_THEMES.forEach(t => chatArea.classList.remove(`theme-${t}`));
+        chatArea.classList.add(`theme-${safe}`);
+    }
+
+    function extractMoodTheme(actionData) {
+        if (!actionData) return null;
+        return actionData.mood_theme || actionData.moodTheme || actionData.MoodTheme || null;
+    }
+
+    // ===== Phase 1.B.2 — Mood Badges =====
+    const MOOD_BADGES = [
+        { emoji: "🔥", label: "Enerji Patlaması",  prompt: "Bana enerji veren bir playlist yap" },
+        { emoji: "🌧️", label: "Yağmurlu Pazar",    prompt: "Sakin, melankolik bir liste hazırla" },
+        { emoji: "🎧", label: "Derin Odaklanma",   prompt: "Çalışmak için odaklanma müzikleri öner" },
+        { emoji: "🌙", label: "Gece Yolculuğu",    prompt: "Gece sürüşü için sakin elektronik öner" }
+    ];
+
+    function renderMoodBadges() {
+        const container = document.querySelector("#moodBadgesContainer");
+        if (!container) return;
+        container.innerHTML = "";
+        MOOD_BADGES.forEach(b => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "mood-badge";
+            btn.setAttribute("aria-label", b.label);
+            btn.dataset.prompt = b.prompt;
+            btn.innerHTML = `<span class="mood-badge-emoji" aria-hidden="true">${b.emoji}</span><span class="mood-badge-label">${b.label}</span>`;
+            btn.addEventListener("click", () => {
+                if (!chatInput) return;
+                chatInput.value = b.prompt;
+                handleOutgoingChat();
+            });
+            container.appendChild(btn);
+        });
+    }
+
+    // ===== Phase 1.B.2 — Skeleton Loaders =====
+    function showSessionSkeletons(count = 6) {
+        if (!sidebarChatList) return;
+        sidebarChatList.innerHTML = "";
+        for (let i = 0; i < count; i++) {
+            const li = document.createElement("li");
+            li.className = "skeleton skeleton-session";
+            li.setAttribute("aria-hidden", "true");
+            sidebarChatList.appendChild(li);
+        }
+    }
+
+    function showMessageSkeletons(count = 3) {
+        if (!chatContainer) return;
+        chatContainer.innerHTML = "";
+        for (let i = 0; i < count; i++) {
+            const div = document.createElement("div");
+            div.className = "skeleton skeleton-bubble" + (i % 2 === 1 ? " me" : "");
+            div.setAttribute("aria-hidden", "true");
+            chatContainer.appendChild(div);
+        }
+    }
+
+    const showConfirmModal = (opts) =>
+        (window.MoodifyUI && window.MoodifyUI.showConfirmModal)
+            ? window.MoodifyUI.showConfirmModal(opts)
+            : Promise.resolve(false);
+
+    // ===== Phase 2.B — Editable prep track list + Spotify search popover =====
+    function escAttr(s) {
+        return String(s == null ? "" : s)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    function renderPrepTrackList(container, editingTracks) {
+        if (!container) return;
+        container.innerHTML = "";
+        editingTracks.forEach((track, index) => {
+            const row = document.createElement("div");
+            row.className = "song-preview-item editable";
+            row.dataset.index = String(index);
+            row.tabIndex = 0;
+            row.setAttribute("role", "button");
+            row.setAttribute("aria-label", `${track.displayName} — değiştirmek için tıkla`);
+            renderPrepTrackRowInner(row, track);
+
+            row.addEventListener("click", (e) => {
+                if (e.target.closest(".remove-track")) return;
+                if (track.removed) return;
+                const query = track.artist
+                    ? `${track.displayName} ${track.artist}`
+                    : track.displayName;
+                openSearchPopover(row, query, (picked) => {
+                    track.uri          = picked.uri;
+                    track.displayName  = picked.name || track.displayName;
+                    track.artist       = picked.artist || null;
+                    track.found        = true;
+                    track.removed      = false;
+                    renderPrepTrackRowInner(row, track);
+                });
+            });
+
+            row.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    row.click();
+                }
+            });
+
+            container.appendChild(row);
+        });
+    }
+
+    function renderPrepTrackRowInner(row, track) {
+        row.classList.toggle("removed", !!track.removed);
+        const statusLabel = track.removed
+            ? "Kaldırıldı"
+            : (track.found ? "Eşleşti" : "Bulunamadı");
+        const statusClass = track.removed
+            ? "not-found"
+            : (track.found ? "found" : "not-found");
+        const label = track.artist
+            ? `${escAttr(track.displayName)} — ${escAttr(track.artist)}`
+            : escAttr(track.displayName);
+        row.innerHTML = `
+            <span class="track-text" title="${label}">${label}</span>
+            <span class="status ${statusClass}">${statusLabel}</span>
+            <button type="button" class="remove-track" aria-label="${track.removed ? "Geri al" : "Listeden çıkar"}" title="${track.removed ? "Geri al" : "Listeden çıkar"}">
+                <span class="material-symbols-rounded">${track.removed ? "undo" : "close"}</span>
+            </button>
+        `;
+        const removeBtn = row.querySelector(".remove-track");
+        removeBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            track.removed = !track.removed;
+            renderPrepTrackRowInner(row, track);
+        });
+    }
+
+    let activeSearchPopover = null;
+    function closeActivePopover() {
+        if (activeSearchPopover) {
+            try { activeSearchPopover.cleanup(); } catch {}
+            try { activeSearchPopover.element.remove(); } catch {}
+            activeSearchPopover = null;
+        }
+    }
+
+    function openSearchPopover(anchorEl, initialQuery, onPick) {
+        closeActivePopover();
+        if (!anchorEl) return;
+
+        const popover = document.createElement("div");
+        popover.className = "track-search-popover";
+        popover.innerHTML = `
+            <input type="text" class="popover-search-input" placeholder="Şarkı / sanatçı ara..." aria-label="Şarkı ara" />
+            <div class="popover-results" role="listbox"></div>
+        `;
+        document.body.appendChild(popover);
+
+        // Position relative to anchor; auto-flip if it overflows right edge
+        const rect = anchorEl.getBoundingClientRect();
+        const popWidth = 320;
+        let left = rect.left + window.scrollX;
+        if (left + popWidth > window.innerWidth - 12) {
+            left = Math.max(12, window.innerWidth - popWidth - 12);
+        }
+        popover.style.left = `${left}px`;
+        popover.style.top = `${rect.bottom + window.scrollY + 6}px`;
+        popover.style.width = `${popWidth}px`;
+
+        const input = popover.querySelector(".popover-search-input");
+        const list = popover.querySelector(".popover-results");
+        input.value = initialQuery || "";
+        let activeIndex = -1;
+        let currentResults = [];
+
+        function renderResults(items, message) {
+            list.innerHTML = "";
+            currentResults = items || [];
+            activeIndex = items && items.length ? 0 : -1;
+            if (!items || items.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "popover-empty";
+                empty.textContent = message || "Sonuç yok.";
+                list.appendChild(empty);
+                return;
+            }
+            items.forEach((t, i) => {
+                const node = document.createElement("div");
+                node.className = "result-item" + (i === activeIndex ? " active" : "");
+                node.setAttribute("role", "option");
+                node.dataset.index = String(i);
+                const img = t.albumImageUrl || t.AlbumImageUrl || "";
+                node.innerHTML = `
+                    ${img ? `<img class="result-art" src="${escAttr(img)}" alt="" loading="lazy" onerror="this.style.display='none'">` : `<span class="result-art" aria-hidden="true"></span>`}
+                    <div class="result-meta">
+                        <span class="result-name">${escAttr(t.name || t.Name || "")}</span>
+                        <span class="result-artist">${escAttr(t.artist || t.Artist || "")}</span>
+                    </div>
+                `;
+                node.addEventListener("click", () => {
+                    if (typeof onPick === "function") onPick({
+                        uri: t.uri || t.Uri,
+                        name: t.name || t.Name,
+                        artist: t.artist || t.Artist
+                    });
+                    closeActivePopover();
+                });
+                list.appendChild(node);
+            });
+        }
+
+        function setActive(idx) {
+            const items = list.querySelectorAll(".result-item");
+            items.forEach((el, i) => el.classList.toggle("active", i === idx));
+            if (items[idx]) items[idx].scrollIntoView({ block: "nearest" });
+            activeIndex = idx;
+        }
+
+        async function runSearch(query) {
+            const q = (query || "").trim();
+            if (!q) {
+                renderResults([], "Aramak için yaz...");
+                return;
+            }
+            list.innerHTML = `<div class="popover-loading">Aranıyor...</div>`;
+            try {
+                const res = await fetch(`/api/spotify/search?q=${encodeURIComponent(q)}&limit=5`, {
+                    headers: { "Authorization": `Bearer ${authData.accessToken}` }
+                });
+                if (res.status === 403) {
+                    renderResults([], "Spotify hesabınız bağlı değil.");
+                    return;
+                }
+                if (res.status === 429) {
+                    renderResults([], "Çok hızlı arama. Lütfen bekleyin.");
+                    return;
+                }
+                if (!res.ok) {
+                    renderResults([], "Arama başarısız.");
+                    return;
+                }
+                const json = await res.json();
+                const data = json.data ?? json.Data;
+                const tracks = (data && (data.tracks || data.Tracks)) || [];
+                renderResults(tracks);
+            } catch (e) {
+                renderResults([], "Bağlantı hatası.");
+            }
+        }
+
+        let debounceTimer = null;
+        input.addEventListener("input", () => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => runSearch(input.value), 300);
+        });
+
+        function onKeyDown(e) {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                closeActivePopover();
+                return;
+            }
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                if (currentResults.length === 0) return;
+                setActive(Math.min(currentResults.length - 1, activeIndex + 1));
+                return;
+            }
+            if (e.key === "ArrowUp") {
+                e.preventDefault();
+                if (currentResults.length === 0) return;
+                setActive(Math.max(0, activeIndex - 1));
+                return;
+            }
+            if (e.key === "Enter") {
+                e.preventDefault();
+                if (activeIndex >= 0 && currentResults[activeIndex]) {
+                    const t = currentResults[activeIndex];
+                    if (typeof onPick === "function") onPick({
+                        uri: t.uri || t.Uri,
+                        name: t.name || t.Name,
+                        artist: t.artist || t.Artist
+                    });
+                    closeActivePopover();
+                }
+            }
+        }
+
+        function onDocClick(e) {
+            if (!popover.contains(e.target)) closeActivePopover();
+        }
+
+        document.addEventListener("keydown", onKeyDown);
+        // setTimeout 0 so the originating click doesn't immediately close us
+        setTimeout(() => document.addEventListener("click", onDocClick), 0);
+
+        activeSearchPopover = {
+            element: popover,
+            cleanup: () => {
+                document.removeEventListener("keydown", onKeyDown);
+                document.removeEventListener("click", onDocClick);
+                clearTimeout(debounceTimer);
+            }
+        };
+
+        input.focus();
+        input.select();
+        runSearch(input.value);
+    }
+
+    // ===== Phase 1.B.2 — Spotify Profile Sync =====
+    async function loadSpotifyProfile() {
+        try {
+            const res = await fetch("/api/spotify/status", {
+                headers: { "Authorization": `Bearer ${authData.accessToken}` }
+            });
+            if (!res.ok) return;
+            const result = await res.json();
+            const data = result.data === undefined ? result.Data : result.data;
+            if (!data) return;
+
+            const displayName = data.spotifyDisplayName || data.SpotifyDisplayName;
+            const avatarUrl   = data.spotifyAvatarUrl   || data.SpotifyAvatarUrl;
+            const username    = data.spotifyUsername    || data.SpotifyUsername;
+            const isConnected = data.isConnected ?? data.IsConnected;
+
+            if (sidebarUserName) {
+                if (isConnected && displayName) {
+                    sidebarUserName.textContent = displayName;
+                } else if (isConnected && username) {
+                    sidebarUserName.textContent = username;
+                } else {
+                    sidebarUserName.textContent = (authData?.user?.username || authData?.username || "Kullanıcı");
+                }
+            }
+
+            if (sidebarUserAvatar && sidebarUserAvatarFallback) {
+                if (isConnected && avatarUrl) {
+                    sidebarUserAvatar.src = avatarUrl;
+                    sidebarUserAvatar.alt = displayName || username || "Spotify";
+                    sidebarUserAvatar.style.display = "";
+                    sidebarUserAvatarFallback.style.display = "none";
+                    sidebarUserAvatar.onerror = () => {
+                        sidebarUserAvatar.style.display = "none";
+                        sidebarUserAvatarFallback.style.display = "";
+                    };
+                } else {
+                    sidebarUserAvatar.style.display = "none";
+                    sidebarUserAvatarFallback.style.display = "";
+                }
+            }
+        } catch (e) {
+            console.debug("Spotify profile fetch skipped:", e);
+        }
+    }
 
     async function fetchAndCacheSessionPlaylist(sessionId) {
         if (!sessionId || sessionId === 'new-chat') { sessionPlaylist = null; return; }
@@ -194,6 +603,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (sendButton) {
         sendButton.addEventListener("click", handleOutgoingChat);
+        // a11y: span#send-btn carries role="button" + tabindex="0"; wire keyboard activation
+        sendButton.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleOutgoingChat();
+            }
+        });
     }
 
     if (newChatBtn) {
@@ -205,7 +621,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (sidebarChatList) {
-        sidebarChatList.addEventListener("click", (e) => {
+        sidebarChatList.addEventListener("click", async (e) => {
+            const deleteBtn = e.target.closest('.session-delete-btn');
+            if (deleteBtn) {
+                e.preventDefault();
+                e.stopPropagation();
+                await handleSessionDelete(deleteBtn);
+                return;
+            }
             const link = e.target.closest('.history-link');
             if (link) {
                 e.preventDefault();
@@ -215,11 +638,77 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    async function handleSessionDelete(btn) {
+        const sessionId = btn.getAttribute('data-session-id');
+        const sessionTitle = btn.getAttribute('data-session-title') || "Bu sohbet";
+        if (!sessionId) return;
+
+        const confirmed = await showConfirmModal({
+            title: "Sohbeti silmek istediğine emin misin?",
+            message: `"${sessionTitle}" sohbeti ve tüm mesajları kalıcı olarak silinecek. Bu işlem geri alınamaz.`,
+            confirmLabel: "Evet, sil",
+            cancelLabel: "Vazgeç",
+            danger: true
+        });
+        if (!confirmed) return;
+
+        // Optimistic disable
+        btn.disabled = true;
+
+        try {
+            const res = await fetch('/api/chat/delete', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${authData.accessToken}`
+                },
+                body: JSON.stringify({ sessionId: sessionId })
+            });
+
+            if (res.status === 401) {
+                showSnackbar("Oturum süreniz dolmuş. Lütfen tekrar giriş yapın.", "error");
+                return;
+            }
+            if (res.status === 403) {
+                showSnackbar("Bu sohbeti silme yetkiniz yok.", "error");
+                return;
+            }
+            if (res.status === 404) {
+                showSnackbar("Sohbet zaten silinmiş olabilir.", "warning");
+            } else if (!res.ok) {
+                showSnackbar("Sohbet silinemedi. Lütfen tekrar deneyin.", "error");
+                btn.disabled = false;
+                return;
+            }
+
+            // Remove from DOM
+            const li = btn.closest('li');
+            if (li) li.remove();
+
+            // If active session was deleted, navigate away
+            if (currentChatId === sessionId) {
+                globalThis.history.pushState({}, "", "/chat/new-chat");
+                loadChatByUrl();
+            }
+
+            showSnackbar("Sohbet silindi.", "success");
+        } catch (err) {
+            console.error("Session delete failed:", err);
+            showSnackbar("Sohbet silinirken bir hata oluştu.", "error");
+            btn.disabled = false;
+        }
+    }
+
     if (sidebarUsername && authData.user) {
         sidebarUsername.textContent = authData.user.username;
     }
+    // Initial sidebar fallback name (overwritten by loadSpotifyProfile() if connected)
+    if (sidebarUserName && authData) {
+        sidebarUserName.textContent = authData.user?.username || authData.username || "Kullanıcı";
+    }
 
     loadSessions();
+    loadSpotifyProfile();
 
     document.addEventListener('playlistCreated', () => {
         if (currentChatId && currentChatId !== 'new-chat') {
@@ -233,6 +722,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function loadSessions(showAll = false) {
         if (!sidebarChatList) return;
+
+        // Show shimmer skeletons while we fetch
+        showSessionSkeletons(showAll ? 8 : 6);
 
         try {
             const url = showAll ? '/api/chat/sessions?limit=all' : '/api/chat/sessions?limit=10';
@@ -257,12 +749,18 @@ document.addEventListener('DOMContentLoaded', () => {
             data.forEach(session => {
                 const sId = session.sessionId || session.SessionId;
                 const sTitle = session.title || session.Title || "Sohbet";
+                const escapedTitle = sTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
                 const li = document.createElement("li");
+                li.className = "session-item";
+                li.dataset.sessionId = sId;
                 li.innerHTML = `
                     <a href="/chat/${sId}" class="history-link ${currentChatId === sId ? 'active' : ''}">
                         <span class="material-symbols-rounded">chat_bubble</span>
-                        <span class="chat-title">${sTitle}</span>
+                        <span class="chat-title">${escapedTitle}</span>
                     </a>
+                    <button type="button" class="session-delete-btn" aria-label="Sohbeti sil" title="Sohbeti sil" data-session-id="${sId}" data-session-title="${escapedTitle}">
+                        <span class="material-symbols-rounded">delete</span>
+                    </button>
                 `;
                 sidebarChatList.appendChild(li);
             });
@@ -311,7 +809,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return typingDiv;
     }
 
-    function renderMessage(role, text, hasAction = false, actionData = null) {
+    function renderMessage(role, text, hasAction = false, actionData = null, messageId = null) {
         const formattedText = formatMarkdown(text);
         const avatar = role === "user" ? "/Content/images/user-avatar.png" : "/Content/images/ai-avatar.png";
         const avatarAlt = role === "user" ? "user" : "ai";
@@ -323,23 +821,311 @@ document.addEventListener('DOMContentLoaded', () => {
                             <div class="message-text">${formattedText}</div>
                         </div>
                     </div>`;
-        
+
         const chatDiv = createChatElement(html, role === "user" ? "outgoing" : "incoming");
-        
+
+        if (role === "assistant") {
+            if (messageId) chatDiv.dataset.messageId = messageId;
+            // Phase 3.B.4 — Regenerate button on AI messages
+            attachAiMessageActions(chatDiv);
+        }
+
         if (hasAction && actionData) {
+            stashActionDataOnMessage(chatDiv, actionData);
             renderActionCard(actionData, chatDiv);
         }
 
         return chatDiv;
     }
 
-    function renderActionCard(actionData, parentDiv) {
+    function stashActionDataOnMessage(chatDiv, actionData) {
+        if (!chatDiv || !actionData) return;
+        try {
+            chatDiv.dataset.actionData = encodeURIComponent(JSON.stringify(actionData));
+        } catch { /* ignore */ }
+    }
+
+    function parseActionDataFromMessage(chatDiv) {
+        const raw = chatDiv?.dataset?.actionData;
+        if (!raw) return null;
+        try {
+            return JSON.parse(decodeURIComponent(raw));
+        } catch {
+            return null;
+        }
+    }
+
+    function formatShareTrackLabel(track) {
+        if (typeof track === "string") return track.trim();
+        const name = track?.name || track?.Name || track?.title || track?.Title || track?.originalName || track?.OriginalName || "";
+        const artist = track?.artist || track?.Artist || "";
+        if (name && artist) return `${artist} – ${name}`;
+        return String(name || artist || "").trim();
+    }
+
+    async function fetchSessionPlaylistTrackLabels() {
+        if (!sessionPlaylist?.id || !currentChatId || currentChatId === "new-chat") return [];
+        try {
+            const url = `/api/spotify/playlist-tracks?playlistId=${encodeURIComponent(sessionPlaylist.id)}&limit=50&sessionId=${encodeURIComponent(currentChatId)}`;
+            const res = await fetch(url, {
+                headers: { Authorization: `Bearer ${authData.accessToken}` }
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) return [];
+            const data = json.data ?? json.Data ?? {};
+            const list = data.tracks ?? data.Tracks ?? [];
+            return list.map(formatShareTrackLabel).filter(Boolean);
+        } catch (e) {
+            console.debug("Share: session playlist tracks skipped", e);
+            return [];
+        }
+    }
+
+    async function collectSharePayload(chatDiv) {
+        const card = chatDiv?.querySelector(".ai-action-card");
+        const actionData = parseActionDataFromMessage(chatDiv);
+
+        const playlistName = card?.querySelector(".playlist-name")?.textContent?.trim()
+            || actionData?.playlistName || actionData?.PlaylistName
+            || sessionPlaylist?.name
+            || chatDiv?.querySelector(".message-text")?.textContent?.trim()?.split("\n")[0]?.slice(0, 60)
+            || "Moodify Önerisi";
+
+        let playlistUrl = card?.querySelector("a.btn-action.primary")?.getAttribute("href")
+            || actionData?.spotifyUrl || actionData?.SpotifyUrl
+            || sessionPlaylist?.url
+            || null;
+
+        let tracks = [];
+
+        const fromDom = Array.from(card?.querySelectorAll(".action-song-item span:last-child") || [])
+            .map((s) => s.textContent.trim())
+            .filter(Boolean);
+        if (fromDom.length) tracks = fromDom;
+
+        if (!tracks.length && actionData) {
+            const songs = actionData.songs || actionData.Songs || [];
+            tracks = songs.map(formatShareTrackLabel).filter(Boolean);
+        }
+
+        if (!tracks.length && actionData) {
+            const draftId = actionData.draftId || actionData.DraftId;
+            const entry = draftId ? matchCache.get(draftId) : null;
+            if (entry?.results?.length) {
+                tracks = entry.results.map(formatShareTrackLabel).filter(Boolean);
+            } else if (entry?.promise) {
+                try {
+                    const results = await entry.promise;
+                    if (results?.length) {
+                        tracks = results.map(formatShareTrackLabel).filter(Boolean);
+                    }
+                } catch { /* ignore */ }
+            }
+        }
+
+        if (!tracks.length) {
+            tracks = await fetchSessionPlaylistTrackLabels();
+        }
+
+        const moodTheme = extractMoodTheme(actionData)
+            || (chatArea?.className.match(/theme-(\w+)/)?.[1])
+            || "default";
+
+        return {
+            moodTheme,
+            playlistName,
+            tracks: tracks.slice(0, 5),
+            playlistUrl
+        };
+    }
+
+    // ===== Phase 3.B.4 — Regenerate + (Phase 3.B.5 share) buttons under AI bubbles =====
+    function attachAiMessageActions(chatDiv) {
+        if (!chatDiv) return;
+        const content = chatDiv.querySelector(".chat-content");
+        if (!content || content.querySelector(".msg-actions")) return;
+
+        const actions = document.createElement("div");
+        actions.className = "msg-actions";
+        actions.innerHTML = `
+            <button type="button" class="msg-action regenerate" aria-label="Yanıtı yeniden üret" title="Yanıtı yeniden üret">
+                <span class="material-symbols-rounded">refresh</span>
+                <span class="msg-action-label">Yeniden Dene</span>
+            </button>
+            <button type="button" class="msg-action share" aria-label="Bu öneriyi paylaş" title="Bu öneriyi paylaş">
+                <span class="material-symbols-rounded">share</span>
+                <span class="msg-action-label">Paylaş</span>
+            </button>
+        `;
+        content.appendChild(actions);
+
+        actions.querySelector(".regenerate").addEventListener("click", () => handleRegenerateClick(chatDiv));
+        actions.querySelector(".share").addEventListener("click", () => handleShareClick(chatDiv));
+    }
+
+    async function handleRegenerateClick(chatDiv) {
+        const messageId = chatDiv.dataset.messageId;
+        if (!messageId) {
+            showSnackbar("Bu mesaj için kayıt bulunamadı — sayfayı yenileyip tekrar deneyin.", "warning");
+            return;
+        }
+        const regenBtn = chatDiv.querySelector(".msg-action.regenerate");
+        if (regenBtn?.disabled) return;
+        if (regenBtn) {
+            regenBtn.disabled = true;
+            regenBtn.classList.add("is-loading");
+            regenBtn.innerHTML = '<span class="spinner small"></span><span class="msg-action-label">Üretiliyor...</span>';
+        }
+
+        // Replace the bubble with a typing indicator
+        const messageTextEl = chatDiv.querySelector(".message-text");
+        const actionCard = chatDiv.querySelector(".ai-action-card");
+        if (actionCard) actionCard.remove();
+        if (messageTextEl) messageTextEl.innerHTML = '<span class="typing-animation"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></span>';
+
+        try {
+            const res = await fetch('/api/chat/regenerate', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${authData.accessToken}`
+                },
+                body: JSON.stringify({ messageId: messageId })
+            });
+
+            if (res.status === 409) {
+                showSnackbar("Bu mesaj zaten yeniden üretiliyor.", "warning");
+                if (regenBtn) {
+                    regenBtn.disabled = false;
+                    regenBtn.classList.remove("is-loading");
+                    regenBtn.innerHTML = '<span class="material-symbols-rounded">refresh</span><span class="msg-action-label">Yeniden Dene</span>';
+                }
+                return;
+            }
+            if (!res.ok) {
+                showSnackbar("Yeniden üretme başarısız oldu. Lütfen tekrar deneyin.", "error");
+                if (regenBtn) {
+                    regenBtn.disabled = false;
+                    regenBtn.classList.remove("is-loading");
+                    regenBtn.innerHTML = '<span class="material-symbols-rounded">refresh</span><span class="msg-action-label">Yeniden Dene</span>';
+                }
+                return;
+            }
+
+            await processRegenerateStream(res.body.getReader(), chatDiv);
+        } catch (err) {
+            console.error("Regenerate failed:", err);
+            showSnackbar("Yeniden üretme sırasında bir hata oluştu.", "error");
+            if (regenBtn) {
+                regenBtn.disabled = false;
+                regenBtn.classList.remove("is-loading");
+                regenBtn.innerHTML = '<span class="material-symbols-rounded">refresh</span><span class="msg-action-label">Yeniden Dene</span>';
+            }
+        }
+    }
+
+    async function processRegenerateStream(reader, chatDiv) {
+        const decoder = new TextDecoder();
+        const messageTextEl = chatDiv.querySelector(".message-text");
+        let fullAiText = "";
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            const chunk = decoder.decode(value);
+            const lines = chunk.split("\n");
+
+            for (const line of lines) {
+                if (!line.startsWith("data: ")) continue;
+                const dataStr = line.substring(6);
+                try {
+                    const data = JSON.parse(dataStr);
+                    if (data.error) {
+                        if (messageTextEl) messageTextEl.innerText = "Hata: " + data.error;
+                        return;
+                    }
+                    if (data.text) {
+                        fullAiText += data.text;
+                        const displayText = fullAiText
+                            .replace(/```json[\s\S]*?```/g, "")
+                            .replace(/```json[\s\S]*/g, "")
+                            .trim();
+                        if (messageTextEl) messageTextEl.innerHTML = formatMarkdown(displayText);
+                        if (chatContainer) chatContainer.scrollTo(0, chatContainer.scrollHeight);
+                    }
+                    if (data.done) {
+                        const finalText = data.text || fullAiText.replace(/```json[\s\S]*?```/g, "").trim();
+                        if (messageTextEl) messageTextEl.innerHTML = formatMarkdown(finalText);
+
+                        // Restore actions row
+                        const oldActions = chatDiv.querySelector(".msg-actions");
+                        if (oldActions) oldActions.remove();
+                        attachAiMessageActions(chatDiv);
+
+                        if (data.hasAction && data.actionData) {
+                            if (!data.actionData.isExecuted) prefetchMatchSongs(data.actionData);
+                            renderActionCard(data.actionData, chatDiv);
+                            const moodTheme = extractMoodTheme(data.actionData);
+                            if (moodTheme) applyMoodTheme(moodTheme);
+                            if (data.actionData.isExecuted && data.actionData.spotifyUrl) {
+                                document.dispatchEvent(new CustomEvent('playlistCreated'));
+                            }
+                        }
+                    }
+                } catch (e) {
+                    console.debug("Partial JSON chunk skipped (regenerate)", e);
+                }
+            }
+        }
+    }
+
+    async function handleShareClick(chatDiv) {
+        if (typeof window.openMoodifyShareCard !== "function") {
+            showSnackbar("Paylaşım modülü yükleniyor, bir saniye sonra tekrar deneyin.", "warning");
+            return;
+        }
+
+        const shareBtn = chatDiv.querySelector(".msg-action.share");
+        const shareBtnHtml = shareBtn?.innerHTML;
+        if (shareBtn) {
+            shareBtn.disabled = true;
+            shareBtn.innerHTML = '<span class="spinner small"></span><span class="msg-action-label">Hazırlanıyor...</span>';
+        }
+
+        try {
+            const payload = await collectSharePayload(chatDiv);
+            window.openMoodifyShareCard(payload);
+        } catch (e) {
+            console.error("Share payload failed", e);
+            showSnackbar("Paylaşım kartı hazırlanamadı.", "error");
+        } finally {
+            if (shareBtn) {
+                shareBtn.disabled = false;
+                shareBtn.innerHTML = shareBtnHtml;
+            }
+        }
+    }
+
+    function isActionAlreadySaved(actionData) {
+        if (sessionPlaylist?.id || sessionPlaylist?.url) return true;
+        if (!actionData) return false;
+        const url = actionData.spotifyUrl || actionData.SpotifyUrl;
+        const status = actionData.status || actionData.Status;
+        const executed = actionData.isExecuted === true || actionData.IsExecuted === true;
+        return !!url && (executed || status === 'Created');
+    }
+
+    function renderActionCard(actionData, parentDiv, options = {}) {
         if (!actionData) return;
+        stashActionDataOnMessage(parentDiv, actionData);
 
         const pName = actionData.playlistName || actionData.PlaylistName || "Müzik Listesi";
         const songs = actionData.songs || actionData.Songs || [];
-        const isAlreadySaved = (actionData.isExecuted && actionData.spotifyUrl) ||
-                               (actionData.status === 'Created' && actionData.spotifyUrl);
+        const isAlreadySaved = isActionAlreadySaved(actionData);
+
+        // Geçmiş sohbet yüklemesinde kayıtlı playlist kartını/chip'i tekrar gösterme
+        if (options.historyLoad && isAlreadySaved) return;
 
         const actionCard = document.createElement("div");
         actionCard.className = "ai-action-card fade-in";
@@ -479,27 +1265,37 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (results.length > 0) {
-                songListContainer.innerHTML = "";
-                results.forEach(song => {
-                    const item = document.createElement("div");
-                    item.className = "song-preview-item";
-                    item.innerHTML = `
-                        <span>${song.originalName}</span>
-                        <span class="status ${song.found ? 'found' : 'not-found'}">
-                            ${song.found ? 'Eşleşti' : 'Bulunamadı'}
-                        </span>
-                    `;
-                    songListContainer.appendChild(item);
-                });
+                // Editable mirror — track removals + URI swaps (Phase 2.B)
+                const editingTracks = results.map(r => ({
+                    originalName: r.originalName,
+                    uri:          r.uri || null,
+                    found:        !!r.found,
+                    displayName:  r.originalName,
+                    artist:       null,
+                    removed:      false
+                }));
+
+                renderPrepTrackList(songListContainer, editingTracks);
+
                 finalSaveBtn.disabled = false;
-                
+
                 finalSaveBtn.onclick = async () => {
                     const newName = addingToExisting
                         ? null
                         : (document.getElementById("prep-playlist-name")?.value || null);
+
+                    const matchedUris = editingTracks
+                        .filter(t => !t.removed && t.found && t.uri)
+                        .map(t => t.uri);
+
+                    if (matchedUris.length === 0) {
+                        showSnackbar("Kaydedilecek şarkı kalmadı.", "warning");
+                        return;
+                    }
+
                     finalSaveBtn.disabled = true;
                     finalSaveBtn.innerHTML = '<div class="spinner"></div> Oluşturuluyor...';
-                    
+
                     try {
                         const saveRes = await fetch('/api/spotify/save-playlist', {
                             method: 'POST',
@@ -507,7 +1303,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             body: JSON.stringify({
                                     draftId: actionData.draftId || actionData.DraftId,
                                     customName: newName,
-                                    matchedUris: results.filter(r => r.found).map(r => r.uri)
+                                    matchedUris: matchedUris
                                 })
                         });
                         const saveResult = await saveRes.json();
@@ -661,21 +1457,27 @@ document.addEventListener('DOMContentLoaded', () => {
     async function loadChatByUrl() {
         if (!chatContainer) return;
         const currentPath = globalThis.location.pathname;
-        chatContainer.innerHTML = "";
 
         if (currentPath.includes('/chat/new-chat') || currentPath === '/chat' || currentPath === '/chat/') {
             currentChatId = "new-chat";
             sessionPlaylist = null;
             setChatTitle(null);
+            applyMoodTheme('default');
             document.dispatchEvent(new CustomEvent('sessionChanged', { detail: { sessionId: null } }));
             chatContainer.innerHTML = `<div class="default-text">
+                <span class="material-symbols-rounded text-primary-spotify mb-3" style="font-size: 64px;">graphic_eq</span>
                 <h1>Moodify AI</h1>
                 <p>Müzik modunu anlat, senin için en iyisini bulayım.<br> Ne dinlemek istersin?</p>
+                <div id="moodBadgesContainer" class="mood-badges-container"></div>
             </div>`;
+            renderMoodBadges();
         } else {
             const pathParts = currentPath.split('/');
             const sessionId = pathParts.at(-1);
             currentChatId = sessionId;
+
+            // Show skeleton bubbles while messages load
+            showMessageSkeletons(3);
 
             try {
                 const response = await fetch(`/api/chat/messages?sessionId=${sessionId}`, {
@@ -692,33 +1494,49 @@ document.addEventListener('DOMContentLoaded', () => {
                     const messages = payload.messages || payload.Messages || (Array.isArray(payload) ? payload : []);
 
                     setChatTitle(title);
+                    await fetchAndCacheSessionPlaylist(sessionId);
                     document.dispatchEvent(new CustomEvent('sessionChanged', { detail: { sessionId: sessionId } }));
-                    fetchAndCacheSessionPlaylist(sessionId);
+
+                    // Clear skeletons before rendering real messages
+                    chatContainer.innerHTML = "";
+
+                    // Find the most recent AI mood_theme to restore the gradient
+                    let lastTheme = null;
+                    for (let i = messages.length - 1; i >= 0; i--) {
+                        const ad = messages[i].actionData || messages[i].ActionData;
+                        const t = extractMoodTheme(ad);
+                        if (t) { lastTheme = t; break; }
+                    }
+                    applyMoodTheme(lastTheme || 'default');
 
                     messages.forEach((msg, index) => {
                         const mRole = msg.role || msg.Role;
                         const mText = msg.text || msg.Text;
+                        const mId = msg.messageId || msg.MessageId;
                         const isActionable = msg.isActionable || msg.IsActionable;
                         const hasAction = msg.hasAction || msg.HasAction;
                         const actionData = msg.actionData || msg.ActionData;
 
                         if (mRole && mText) {
-                            const msgDiv = renderMessage(mRole, mText);
+                            const msgDiv = renderMessage(mRole, mText, false, null, mId);
                             chatContainer.appendChild(msgDiv);
 
-                            // Auto-show action card for last message if pending
                             if (index === messages.length - 1 && isActionable && hasAction) {
-                                renderActionCard(actionData, msgDiv);
-                                if (actionData && actionData.status !== 'Created') {
+                                renderActionCard(actionData, msgDiv, { historyLoad: true });
+                                if (actionData && !isActionAlreadySaved(actionData)) {
                                     prefetchMatchSongs(actionData);
                                 }
                             }
                         }
                     });
                     chatContainer.scrollTo(0, chatContainer.scrollHeight);
+                } else {
+                    // No data — clear skeletons
+                    chatContainer.innerHTML = "";
                 }
             } catch (error) {
                 console.error("Error loading chat history:", error);
+                chatContainer.innerHTML = "";
             }
         }
     }
@@ -782,6 +1600,12 @@ document.addEventListener('DOMContentLoaded', () => {
                             const finalText = data.text || fullAiText.replace(/```json[\s\S]*?```/g, "").trim();
                             aiContentP.innerHTML = formatMarkdown(finalText);
 
+                            // Stash messageId so regenerate/share buttons can target this bubble
+                            if (data.messageId) {
+                                aiMsgDiv.dataset.messageId = data.messageId;
+                            }
+                            attachAiMessageActions(aiMsgDiv);
+
                             // Session ID arrives only on done — move URL / sidebar update here
                             if (data.sessionId && wasNewChat) {
                                 currentChatId = data.sessionId;
@@ -798,6 +1622,11 @@ document.addEventListener('DOMContentLoaded', () => {
                                 }
                                 renderActionCard(data.actionData, aiMsgDiv);
                                 chatContainer.scrollTo(0, chatContainer.scrollHeight);
+
+                                // Apply dynamic mood theme if AI provided one
+                                const moodTheme = extractMoodTheme(data.actionData);
+                                if (moodTheme) applyMoodTheme(moodTheme);
+
                                 if (data.actionData.isExecuted && data.actionData.spotifyUrl) {
                                     document.dispatchEvent(new CustomEvent('playlistCreated'));
                                 }

@@ -15,6 +15,8 @@
                         <p class="text-muted">Moodify AI ile duygularınızı yönetmeye başlayın.</p>
                     </div>
                     
+                    <%-- İç form kullanılamaz: Site.Master zaten <form runat="server"> sarıyor; iç içe form Enter'da postback yapar. --%>
+                    <div id="loginForm">
                     <div class="mb-3">
                         <label for="txtUsername" class="form-label text-center d-block">Kullanıcı Adı veya E-posta</label>
                         <input type="text" class="spotify-input w-100" id="txtUsername" autocomplete="username" placeholder="Kullanıcı adınızı girin" required />
@@ -31,10 +33,11 @@
                     </div>
                     
                     <div class="d-grid mb-4">
-                        <button type="button" id="btnLogin" class="btn-primary-spotify w-100 d-flex justify-content-center align-items-center" onclick="login()">
+                        <button type="button" id="btnLogin" class="btn-primary-spotify w-100 d-flex justify-content-center align-items-center">
                             <span id="btnLoginText">Giriş Yap</span>
                             <span id="btnLoginSpinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status" aria-hidden="true"></span>
                         </button>
+                    </div>
                     </div>
 
                     <div class="text-center">
@@ -69,6 +72,14 @@
             if (urlParams.get('registered') === 'true') {
                 document.getElementById("registrationSuccessAlert").classList.remove("d-none");
             }
+
+            document.getElementById("btnLogin").addEventListener("click", login);
+            document.getElementById("loginForm").addEventListener("keydown", function(e) {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    login();
+                }
+            });
         });
 
         function togglePasswordVisibility(inputId, iconId) {

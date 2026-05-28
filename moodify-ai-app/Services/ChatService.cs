@@ -47,12 +47,13 @@ namespace moodify_ai_app.Services
             _chatRepository.SaveMessage(sessionId, 1, content);
         }
 
-        public async Task<(string FinalText, object ActionData)> HandlePostStreamProcessingAsync(Guid userId, Guid sessionId, string finalFullText)
+        public async Task<(string FinalText, object ActionData, Guid AiMessageId)> HandlePostStreamProcessingAsync(Guid userId, Guid sessionId, string finalFullText)
         {
             var parsed = _aiService.ParseAiResponse(finalFullText);
             bool isActionable = parsed.ActionData != null;
             string aiTextContent = parsed.Text;
             object finalActionData = null;
+            Guid aiMessageId = Guid.Empty;
 
             if (isActionable)
             {
@@ -64,9 +65,10 @@ namespace moodify_ai_app.Services
                     {
                         string playlistName = parsed.ActionData.playlist_name ?? "Moodify Listesi";
                         bool autoSave = parsed.ActionData.auto_save == true || parsed.ActionData.auto_save?.ToString().ToLower() == "true";
+                        string moodTheme = parsed.ActionData.mood_theme?.ToString();
 
                         // 1. Save message and draft
-                        Guid aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
+                        aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
                         Guid draftId = _chatRepository.CreatePendingPlaylist(sessionId, playlistName, songs, aiMessageId);
 
                         string spotifyUrl = null;
@@ -75,9 +77,13 @@ namespace moodify_ai_app.Services
                         var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
                         if (autoSave && spotifyStatus.IsConnected)
                         {
-                            spotifyUrl = await TryPerformAutoSaveAsync(userId, sessionId, playlistName, songs);
-                            if (spotifyUrl != null)
-                                _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
+                            var saved = await TryPerformAutoSaveAsync(userId, sessionId, playlistName, songs, moodTheme);
+                            if (saved.HasValue)
+                            {
+                                spotifyUrl = saved.Value.Url;
+                                _chatRepository.UpdatePlaylistStatusAndUrl(
+                                    draftId, "Created", saved.Value.Url, saved.Value.PlaylistId);
+                            }
                         }
 
                         finalActionData = new
@@ -86,21 +92,30 @@ namespace moodify_ai_app.Services
                             playlistName = playlistName,
                             songs = songs,
                             auto_save = autoSave,
+                            mood_theme = moodTheme,
                             isExecuted = spotifyUrl != null,
                             spotifyUrl = spotifyUrl
                         };
                     }
+                    else
+                    {
+                        aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
+                    }
+                }
+                else
+                {
+                    aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent, isActionable, (object)parsed.ActionData);
                 }
             }
             else
             {
-                _chatRepository.SaveMessage(sessionId, 2, aiTextContent);
+                aiMessageId = _chatRepository.SaveMessage(sessionId, 2, aiTextContent);
             }
 
-            return (aiTextContent, finalActionData);
+            return (aiTextContent, finalActionData, aiMessageId);
         }
 
-        public async Task<(string FinalText, object FinalActionData, Guid SessionId)> ProcessStreamingChatAsync(
+        public async Task<(string FinalText, object FinalActionData, Guid SessionId, Guid AiMessageId)> ProcessStreamingChatAsync(
             Guid userId,
             Guid sessionId,
             string userContent,
@@ -166,12 +181,13 @@ namespace moodify_ai_app.Services
                         await GenerateAndSetSessionTitleAsync(sessionId, userContent);
                     }
 
-                    return (postResult.FinalText, postResult.ActionData, sessionId);
+                    return (postResult.FinalText, postResult.ActionData, sessionId, postResult.AiMessageId);
                 }
             }
         }
 
-        private async Task<string> TryPerformAutoSaveAsync(Guid userId, Guid sessionId, string playlistName, List<string> songs)
+        private async Task<(string Url, string PlaylistId)?> TryPerformAutoSaveAsync(
+            Guid userId, Guid sessionId, string playlistName, List<string> songs, string moodTheme = null)
         {
             try
             {
@@ -188,7 +204,8 @@ namespace moodify_ai_app.Services
 
                 if (matchedUris.Count == 0) return null;
 
-                return await SaveToSessionPlaylistAsync(userId, sessionId, playlistName, matchedUris, accessToken, spotifyService);
+                return await SaveToSessionPlaylistAsync(
+                    userId, sessionId, playlistName, matchedUris, accessToken, spotifyService, moodTheme);
             }
             catch (Exception ex)
             {
@@ -198,7 +215,7 @@ namespace moodify_ai_app.Services
         }
 
         // Core logic: create session playlist on first save, add tracks on subsequent saves
-        private async Task<string> SaveToSessionPlaylistAsync(Guid userId, Guid sessionId, string playlistName, List<string> matchedUris, string accessToken, SpotifyService spotifyService)
+        private async Task<(string Url, string PlaylistId)> SaveToSessionPlaylistAsync(Guid userId, Guid sessionId, string playlistName, List<string> matchedUris, string accessToken, SpotifyService spotifyService, string moodTheme = null)
         {
             var existing = _chatRepository.GetSessionSpotifyPlaylist(sessionId);
 
@@ -207,20 +224,46 @@ namespace moodify_ai_app.Services
 
             if (existing.HasValue)
             {
-                // Session already has a playlist — just add the new tracks
-                spotifyPlaylistId = existing.Value.PlaylistId;
-                spotifyUrl        = existing.Value.PlaylistUrl ?? $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
+                spotifyPlaylistId = Infrastructure.SpotifyPlaylistIdHelper.Normalize(existing.Value.PlaylistId)
+                    ?? existing.Value.PlaylistId;
+                spotifyUrl = existing.Value.PlaylistUrl ?? $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
                 await spotifyService.AddTracksToPlaylistAsync(accessToken, spotifyPlaylistId, matchedUris);
             }
             else
             {
-                // First save for this session — create a new Spotify playlist
                 spotifyPlaylistId = await spotifyService.CreateFullPlaylistAsync(accessToken, playlistName, matchedUris);
-                spotifyUrl        = $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
-                _chatRepository.SetSessionSpotifyPlaylist(sessionId, spotifyPlaylistId, spotifyUrl, playlistName);
+                spotifyPlaylistId = Infrastructure.SpotifyPlaylistIdHelper.Normalize(spotifyPlaylistId) ?? spotifyPlaylistId;
+                spotifyUrl = $"https://open.spotify.com/playlist/{spotifyPlaylistId}";
+
+                if (!_chatRepository.SetSessionSpotifyPlaylist(sessionId, spotifyPlaylistId, spotifyUrl, playlistName))
+                {
+                    NLog.LogManager.GetCurrentClassLogger().Warn(
+                        $"chat_sessions.spotify_playlist_id not saved. sessionId={sessionId}, playlistId={spotifyPlaylistId}");
+                }
+
+                await TryUploadCustomCoverAsync(spotifyService, accessToken, spotifyPlaylistId, playlistName, moodTheme);
             }
 
-            return spotifyUrl;
+            return (spotifyUrl, spotifyPlaylistId);
+        }
+
+        private async Task TryUploadCustomCoverAsync(SpotifyService spotifyService, string accessToken, string spotifyPlaylistId, string playlistName, string moodTheme)
+        {
+            try
+            {
+                string base64Jpeg = spotifyService.GenerateAbstractCoverImage(playlistName, moodTheme);
+                if (string.IsNullOrEmpty(base64Jpeg)) return;
+                bool ok = await spotifyService.UploadPlaylistCoverImageAsync(accessToken, spotifyPlaylistId, base64Jpeg);
+                if (!ok)
+                {
+                    NLog.LogManager.GetCurrentClassLogger().Warn($"Custom cover upload returned false. playlist={spotifyPlaylistId}, theme={moodTheme ?? "(default)"}");
+                }
+            }
+            catch (Exception ex)
+            {
+                // Cover is optional — never abort the save flow.
+                NLog.LogManager.GetCurrentClassLogger().Warn(ex, $"Custom cover upload threw. playlist={spotifyPlaylistId}, theme={moodTheme ?? "(default)"}");
+            }
         }
 
         public async Task<string> SavePlaylistToSessionAsync(Guid userId, Guid draftId, string customName, List<string> matchedUris)
@@ -252,10 +295,11 @@ namespace moodify_ai_app.Services
                 throw new InvalidOperationException("Spotify erişim anahtarı yenilenemedi. Lütfen Spotify bağlantınızı tazeleyin.");
 
             string playlistName = string.IsNullOrWhiteSpace(customName) ? draft.Value.ProposedName : customName;
-            string spotifyUrl = await SaveToSessionPlaylistAsync(userId, draft.Value.SessionId, playlistName, matchedUris, accessToken, spotifyService);
+            var saved = await SaveToSessionPlaylistAsync(
+                userId, draft.Value.SessionId, playlistName, matchedUris, accessToken, spotifyService);
 
-            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
-            return spotifyUrl;
+            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", saved.Url, saved.PlaylistId);
+            return saved.Url;
         }
 
         public List<moodify_ai_app.Repositories.PlaylistSummary> GetSessionPlaylists(Guid sessionId, Guid userId)
@@ -287,19 +331,29 @@ namespace moodify_ai_app.Services
                 throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
             }
             var messages = _chatRepository.GetSessionMessagesFull(sessionId);
-            return messages.Select(m => new {
-                role = (int)m.Role == 1 ? "user" : "assistant",
-                text = (string)m.Content,
-                isActionable = (bool)m.IsActionable,
-                hasAction = (Guid?)m.DraftId != null,
-                actionData = (Guid?)m.DraftId != null ? new {
-                    draftId = m.DraftId,
-                    playlistName = m.PlaylistName,
-                    songs = m.Songs,
-                    status = m.PlaylistStatus,
-                    spotifyUrl = m.PlaylistSpotifyUrl
-                } : null
-            }).Cast<object>().ToList();
+            return messages.Select(m => {
+                // mood_theme bubble'a yansıtmak için tam action_data'yı geri döndür
+                dynamic ad = m.ActionData;
+                string moodTheme = null;
+                try { moodTheme = (string)ad?.mood_theme; } catch { }
+                return (object)new {
+                    messageId = (Guid)m.MessageId,
+                    role = (int)m.Role == 1 ? "user" : "assistant",
+                    text = (string)m.Content,
+                    isActionable = (bool)m.IsActionable,
+                    hasAction = (Guid?)m.DraftId != null,
+                    actionData = (Guid?)m.DraftId != null ? (object)new {
+                        draftId = m.DraftId,
+                        playlistName = m.PlaylistName,
+                        songs = m.Songs,
+                        status = m.PlaylistStatus,
+                        spotifyUrl = m.PlaylistSpotifyUrl,
+                        isExecuted = string.Equals(m.PlaylistStatus, "Created", StringComparison.OrdinalIgnoreCase)
+                            && !string.IsNullOrEmpty(m.PlaylistSpotifyUrl),
+                        mood_theme = moodTheme
+                    } : null
+                };
+            }).ToList();
         }
 
         public async Task<string> ExecutePlaylistCreationAsync(Guid draftId, Guid userId)
@@ -346,7 +400,7 @@ namespace moodify_ai_app.Services
             }
 
             // 5. Session'ın ana playlist'ine ekle (varsa) veya yeni oluştur
-            string spotifyUrl = await SaveToSessionPlaylistAsync(
+            var saved = await SaveToSessionPlaylistAsync(
                 userId,
                 playlistDraft.Value.SessionId,
                 playlistDraft.Value.ProposedName,
@@ -354,10 +408,114 @@ namespace moodify_ai_app.Services
                 accessToken,
                 spotifyService);
 
-            // 6. Durumu ve URL'yi Güncelle
-            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", spotifyUrl);
+            // 6. Durumu, URL ve Spotify playlist id güncelle
+            _chatRepository.UpdatePlaylistStatusAndUrl(draftId, "Created", saved.Url, saved.PlaylistId);
 
-            return spotifyUrl;
+            return saved.Url;
+        }
+
+        // Wrapper for the regenerate flow's return type — same shape as ProcessStreamingChatAsync
+        // Phase 3.A.2 — Regenerate an AI message
+        // - Validates ownership (raises UnauthorizedAccessException if not the caller's session)
+        // - Verifies the target is an AI message (senderType=2)
+        // - Looks up the user message that triggered the AI reply
+        // - Deletes the AI message and any draft playlist linked to it
+        // - Streams a fresh AI reply with the regenerate hint enabled
+        public async Task<(string FinalText, object FinalActionData, Guid SessionId, Guid AiMessageId)> RegenerateAiMessageAsync(
+            Guid userId,
+            Guid messageId,
+            Func<string, Task> onChunkReceived)
+        {
+            var info = _chatRepository.GetMessageInfo(messageId);
+            if (!info.HasValue)
+            {
+                throw new KeyNotFoundException("Yeniden üretilecek mesaj bulunamadı.");
+            }
+            if (info.Value.SenderType != 2)
+            {
+                throw new InvalidOperationException("Yalnızca AI mesajları yeniden üretilebilir.");
+            }
+            var sessionId = info.Value.SessionId;
+            if (!_chatRepository.IsSessionOwnedByUser(sessionId, userId))
+            {
+                throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
+            }
+
+            string lastUserContent = _chatRepository.GetLastUserMessageBefore(sessionId, info.Value.SentAt);
+            if (string.IsNullOrWhiteSpace(lastUserContent))
+            {
+                throw new InvalidOperationException("Yeniden üretmek için bağlam (kullanıcı mesajı) bulunamadı.");
+            }
+
+            // Wipe the old AI message + any draft tied to it. DeleteDraftsForMessage runs first
+            // in case the schema doesn't cascade trigger_message_id -> playlists.
+            _chatRepository.DeleteDraftsForMessage(messageId);
+            _chatRepository.DeleteMessage(messageId, sessionId);
+
+            var historyRecords = _chatRepository.GetSessionMessages(sessionId, 10);
+            var historyForAi = historyRecords.Select(r => (
+                Role: r.Role == 1 ? "user" : (r.Role == 2 ? "assistant" : "system"),
+                Content: r.Content
+            )).ToList();
+
+            var spotifyStatus = new UserRepository().GetSpotifyStatus(userId);
+
+            using (var aiResponse = await _aiService.GetAiStreamResponseAsync(
+                historyForAi,
+                spotifyStatus.IsConnected,
+                spotifyStatus.Username,
+                regenerateHint: true))
+            {
+                if (!aiResponse.IsSuccessStatusCode)
+                {
+                    throw new Exception("AI Provider Error: " + aiResponse.StatusCode);
+                }
+
+                using (var stream = await aiResponse.Content.ReadAsStreamAsync())
+                using (var reader = new StreamReader(stream))
+                {
+                    var fullResponseBuilder = new StringBuilder();
+
+                    while (!reader.EndOfStream)
+                    {
+                        var line = await reader.ReadLineAsync();
+                        if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data: ")) continue;
+
+                        var dataPart = line.Substring(6);
+                        if (dataPart == "[DONE]") break;
+
+                        string content = _aiService.ParseStreamChunk(dataPart);
+                        if (!string.IsNullOrEmpty(content))
+                        {
+                            fullResponseBuilder.Append(content);
+                            await onChunkReceived(content);
+                        }
+                    }
+
+                    string finalFullText = fullResponseBuilder.ToString();
+                    var postResult = await HandlePostStreamProcessingAsync(userId, sessionId, finalFullText);
+                    return (postResult.FinalText, postResult.ActionData, sessionId, postResult.AiMessageId);
+                }
+            }
+        }
+
+        public bool DeleteChatSession(Guid sessionId, Guid userId)
+        {
+            // Ownership check is intentionally separate from DELETE so that
+            // the controller can distinguish 403 (someone else's session) from
+            // 404 (session never existed for this user / already deleted).
+            if (!_chatRepository.IsSessionOwnedByUser(sessionId, userId))
+            {
+                throw new UnauthorizedAccessException("Bu sohbet oturumuna erişim yetkiniz bulunmamaktadır.");
+            }
+
+            bool deleted = _chatRepository.DeleteSession(sessionId, userId);
+            if (!deleted)
+            {
+                NLog.LogManager.GetCurrentClassLogger().Warn(
+                    $"DeleteChatSession affected 0 rows. userId={userId}, sessionId={sessionId} (race condition or already deleted)");
+            }
+            return deleted;
         }
 
         private async Task GenerateAndSetSessionTitleAsync(Guid sessionId, string userContent)

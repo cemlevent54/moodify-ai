@@ -16,21 +16,21 @@ namespace moodify_ai_app.Services
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
         private static readonly HttpClient _httpClient = new HttpClient();
 
-        public async Task<HttpResponseMessage> GetAiStreamResponseAsync(List<(string Role, string Content)> history, bool isSpotifyConnected = false, string spotifyName = null)
+        public async Task<HttpResponseMessage> GetAiStreamResponseAsync(List<(string Role, string Content)> history, bool isSpotifyConnected = false, string spotifyName = null, bool regenerateHint = false)
         {
             var provider = AiConfig.GetActiveProvider();
-            
+
             if (provider == "GEMINI")
             {
-                return await GetGeminiStreamResponse(history, isSpotifyConnected, spotifyName);
+                return await GetGeminiStreamResponse(history, isSpotifyConnected, spotifyName, regenerateHint);
             }
             else // Default to OPENROUTER
             {
-                return await GetOpenRouterStreamResponse(history, isSpotifyConnected, spotifyName);
+                return await GetOpenRouterStreamResponse(history, isSpotifyConnected, spotifyName, regenerateHint);
             }
         }
 
-        private async Task<HttpResponseMessage> GetOpenRouterStreamResponse(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName)
+        private async Task<HttpResponseMessage> GetOpenRouterStreamResponse(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName, bool regenerateHint)
         {
             var apiKey = EnvReader.OpenRouterApiKey;
             var apiUrl = AiConfig.OpenRouter.Url;
@@ -39,7 +39,7 @@ namespace moodify_ai_app.Services
             var requestBody = new
             {
                 model = model,
-                messages = BuildMessages(history, isSpotifyConnected, spotifyName),
+                messages = BuildMessages(history, isSpotifyConnected, spotifyName, regenerateHint),
                 stream = true
             };
 
@@ -50,13 +50,13 @@ namespace moodify_ai_app.Services
             return await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         }
 
-        private async Task<HttpResponseMessage> GetGeminiStreamResponse(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName)
+        private async Task<HttpResponseMessage> GetGeminiStreamResponse(List<(string Role, string Content)> history, bool isSpotifyConnected, string spotifyName, bool regenerateHint)
         {
             var apiKey = EnvReader.GeminiApiKey;
             var model = AiConfig.Gemini.Model;
             var apiUrl = $"{AiConfig.Gemini.BaseUrl}/{model}:streamGenerateContent?alt=sse&key={apiKey}";
 
-            var messages = BuildMessages(history, isSpotifyConnected, spotifyName);
+            var messages = BuildMessages(history, isSpotifyConnected, spotifyName, regenerateHint);
             
             // 1. Extract System Instruction (The first message)
             dynamic systemMsg = messages[0];
@@ -176,7 +176,7 @@ namespace moodify_ai_app.Services
             return data.candidates[0].content.parts[0].text;
         }
 
-        private List<object> BuildMessages(List<(string Role, string Content)> history, bool isSpotifyConnected, string username)
+        private List<object> BuildMessages(List<(string Role, string Content)> history, bool isSpotifyConnected, string username, bool regenerateHint = false)
         {
             var messages = new List<object>();
 
@@ -207,12 +207,24 @@ JSON FORMATI:
   ""intent"": ""create_playlist"",
   ""playlist_name"": ""Liste Adı"",
   ""songs"": [""Sanatçı - Şarkı 1"", ""Sanatçı - Şarkı 2""],
-  ""auto_save"": false
+  ""auto_save"": false,
+  ""mood_theme"": ""calm""
 }}
 ```
 KONTROL KURALI:
 * Kullanıcı 'kaydet', 'oluştur', 'spotify'a at', 'listeye ekle' gibi aksiyon belirten bir kelime kullanırsa `auto_save` değerini MUTLAKA `true` yap.
-* Sadece 'öneri yap', 'şarkı söyle' gibi durumlarda `false` kalsın."
+* Sadece 'öneri yap', 'şarkı söyle' gibi durumlarda `false` kalsın.
+
+MOOD THEME KURALI:
+* `mood_theme` alanını MUTLAKA doldur. İzin verilen değerler SADECE şunlardır: `energy`, `calm`, `focus`, `sad`, `default`. BAŞKA değer DÖNDÜRME.
+* Enerjik, hareketli, motivasyon verici listeler → `energy`.
+* Sakin, dinlendirici, huzurlu, melankolik-yumuşak listeler → `calm`.
+* Çalışma, ders, derin odaklanma, konsantrasyon listeleri → `focus`.
+* Hüzünlü, kırgın, ağır duygusal listeler → `sad`.
+* Hiçbiri net değilse → `default`." +
+                (regenerateHint
+                    ? "\n\nREGENERATE: Kullanıcı önceki öneriden memnun kalmadı. Lütfen önceki öneriden FARKLI şarkılar seç; aynı sanatçı/şarkıları tekrar etme."
+                    : "")
             });
 
             // 2. Add History

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NLog;
 using Npgsql;
 using moodify_ai_app.Infrastructure;
@@ -112,7 +113,7 @@ namespace moodify_ai_app.Repositories
             {
                 connection = DbConnectionHelper.OpenConnection();
                 string query = @"
-                    SELECT m.sender_type, m.content, m.is_actionable, m.action_data,
+                    SELECT m.message_id, m.sender_type, m.content, m.is_actionable, m.action_data,
                            p.playlist_id as draft_id, p.proposed_name, p.raw_songs_data,
                            p.status, p.spotify_playlist_url
                     FROM messages m
@@ -120,7 +121,7 @@ namespace moodify_ai_app.Repositories
                     WHERE m.session_id = @sid
                     ORDER BY m.sent_at ASC
                     LIMIT @limit";
-                
+
                 using (var command = new NpgsqlCommand(query, connection))
                 {
                     command.Parameters.AddWithValue("@sid", sessionId);
@@ -130,15 +131,16 @@ namespace moodify_ai_app.Repositories
                         while (reader.Read())
                         {
                             messages.Add(new {
-                                Role = reader.GetInt32(0),
-                                Content = reader.GetString(1),
-                                IsActionable = reader.GetBoolean(2),
-                                ActionData = reader.IsDBNull(3) ? null : JsonConvert.DeserializeObject<dynamic>(reader.GetString(3)),
-                                DraftId = reader.IsDBNull(4) ? (Guid?)null : reader.GetGuid(4),
-                                PlaylistName = reader.IsDBNull(5) ? null : reader.GetString(5),
-                                Songs = reader.IsDBNull(6) ? null : JsonConvert.DeserializeObject<List<string>>(reader.GetString(6)),
-                                PlaylistStatus = reader.IsDBNull(7) ? null : reader.GetString(7),
-                                PlaylistSpotifyUrl = reader.IsDBNull(8) ? null : reader.GetString(8)
+                                MessageId = reader.GetGuid(0),
+                                Role = reader.GetInt32(1),
+                                Content = reader.GetString(2),
+                                IsActionable = reader.GetBoolean(3),
+                                ActionData = reader.IsDBNull(4) ? null : JsonConvert.DeserializeObject<dynamic>(reader.GetString(4)),
+                                DraftId = reader.IsDBNull(5) ? (Guid?)null : reader.GetGuid(5),
+                                PlaylistName = reader.IsDBNull(6) ? null : reader.GetString(6),
+                                Songs = reader.IsDBNull(7) ? null : JsonConvert.DeserializeObject<List<string>>(reader.GetString(7)),
+                                PlaylistStatus = reader.IsDBNull(8) ? null : reader.GetString(8),
+                                PlaylistSpotifyUrl = reader.IsDBNull(9) ? null : reader.GetString(9)
                             });
                         }
                     }
@@ -304,6 +306,100 @@ namespace moodify_ai_app.Repositories
             finally { DbConnectionHelper.SafeClose(connection); }
         }
 
+        /// <summary>
+        /// Oturumdaki taslak playlist'lerden şarkı satırlarını birleştirir (Spotify 403 fallback).
+        /// </summary>
+        public List<(string Name, string Artist)> GetSessionSongLabels(Guid sessionId)
+        {
+            var labels = new List<(string Name, string Artist)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pl in GetSessionPlaylists(sessionId).OrderByDescending(p => p.CreatedAt))
+            {
+                if (pl.Songs == null) continue;
+                foreach (var line in pl.Songs)
+                {
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+                    var key = line.Trim();
+                    if (!seen.Add(key)) continue;
+                    ParseSongLine(key, out var name, out var artist);
+                    labels.Add((name, artist));
+                }
+            }
+            return labels;
+        }
+
+        private static void ParseSongLine(string line, out string name, out string artist)
+        {
+            var idx = line.IndexOf(" - ", StringComparison.Ordinal);
+            if (idx > 0)
+            {
+                artist = line.Substring(0, idx).Trim();
+                name = line.Substring(idx + 3).Trim();
+            }
+            else
+            {
+                name = line.Trim();
+                artist = string.Empty;
+            }
+        }
+
+        private static bool SongLineMatchesRemoval(string line, string name, string artist)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return false;
+            ParseSongLine(line.Trim(), out var n, out var a);
+            return string.Equals(n, name ?? "", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(a, artist ?? "", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Oturum taslaklarından (raw_songs_data) eşleşen şarkı satırını kaldırır.
+        /// </summary>
+        public int RemoveSongFromSessionDrafts(Guid sessionId, string name, string artist)
+        {
+            int removed = 0;
+            foreach (var pl in GetSessionPlaylists(sessionId))
+            {
+                var songs = pl.Songs ?? new List<string>();
+                var kept = songs.Where(line => !SongLineMatchesRemoval(line, name, artist)).ToList();
+                if (kept.Count == songs.Count) continue;
+                if (UpdatePlaylistRawSongs(pl.PlaylistId, kept))
+                    removed += songs.Count - kept.Count;
+            }
+            return removed;
+        }
+
+        public bool UpdatePlaylistRawSongs(Guid playlistId, List<string> songs)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "UPDATE playlists SET raw_songs_data = @json::jsonb WHERE playlist_id = @pid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@pid", playlistId);
+                    command.Parameters.AddWithValue("@json", JsonConvert.SerializeObject(songs ?? new List<string>()));
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Error updating playlist raw_songs_data");
+                return false;
+            }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        public bool IsSessionSpotifyPlaylistForUser(Guid sessionId, Guid userId, string spotifyPlaylistId)
+        {
+            if (!IsSessionOwnedByUser(sessionId, userId)) return false;
+            var sessionPl = GetSessionSpotifyPlaylist(sessionId);
+            if (!sessionPl.HasValue) return false;
+            var expected = SpotifyPlaylistIdHelper.Normalize(sessionPl.Value.PlaylistId);
+            var actual = SpotifyPlaylistIdHelper.Normalize(spotifyPlaylistId);
+            return !string.IsNullOrEmpty(expected) && expected == actual;
+        }
+
         public List<PlaylistSummary> GetSessionPlaylists(Guid sessionId)
         {
             var playlists = new List<PlaylistSummary>();
@@ -342,18 +438,26 @@ namespace moodify_ai_app.Repositories
             return playlists;
         }
 
-        public bool UpdatePlaylistStatusAndUrl(Guid playlistId, string status, string spotifyUrl)
+        public bool UpdatePlaylistStatusAndUrl(Guid playlistId, string status, string spotifyUrl, string spotifyPlaylistId = null)
         {
             NpgsqlConnection connection = null;
             try
             {
+                var normalizedId = SpotifyPlaylistIdHelper.Normalize(spotifyPlaylistId)
+                    ?? SpotifyPlaylistIdHelper.Normalize(spotifyUrl);
+
                 connection = DbConnectionHelper.OpenConnection();
-                string query = "UPDATE playlists SET status = @status, spotify_playlist_url = @url WHERE playlist_id = @pid";
+                string query = @"UPDATE playlists
+                                 SET status = @status,
+                                     spotify_playlist_url = @url,
+                                     spotify_playlist_id = COALESCE(@spid, spotify_playlist_id)
+                                 WHERE playlist_id = @pid";
                 using (var command = new NpgsqlCommand(query, connection))
                 {
                     command.Parameters.AddWithValue("@pid", playlistId);
                     command.Parameters.AddWithValue("@status", status);
                     command.Parameters.AddWithValue("@url", (object)spotifyUrl ?? DBNull.Value);
+                    command.Parameters.AddWithValue("@spid", (object)normalizedId ?? DBNull.Value);
                     return command.ExecuteNonQuery() > 0;
                 }
             }
@@ -398,6 +502,14 @@ namespace moodify_ai_app.Repositories
             NpgsqlConnection connection = null;
             try
             {
+                var normalizedId = SpotifyPlaylistIdHelper.Normalize(playlistId)
+                    ?? SpotifyPlaylistIdHelper.Normalize(playlistUrl);
+                if (string.IsNullOrEmpty(normalizedId))
+                {
+                    _logger.Warn($"SetSessionSpotifyPlaylist: empty playlist id. sessionId={sessionId}");
+                    return false;
+                }
+
                 connection = DbConnectionHelper.OpenConnection();
                 string query = @"UPDATE chat_sessions
                                  SET spotify_playlist_id   = @pid,
@@ -407,13 +519,132 @@ namespace moodify_ai_app.Repositories
                 using (var command = new NpgsqlCommand(query, connection))
                 {
                     command.Parameters.AddWithValue("@sid",  sessionId);
-                    command.Parameters.AddWithValue("@pid",  playlistId);
+                    command.Parameters.AddWithValue("@pid",  normalizedId);
                     command.Parameters.AddWithValue("@url",  (object)playlistUrl  ?? DBNull.Value);
                     command.Parameters.AddWithValue("@name", (object)playlistName ?? DBNull.Value);
-                    return command.ExecuteNonQuery() > 0;
+                    var rows = command.ExecuteNonQuery();
+                    if (rows == 0)
+                        _logger.Warn($"SetSessionSpotifyPlaylist: no chat_sessions row updated. sessionId={sessionId}");
+                    return rows > 0;
                 }
             }
             catch (Exception ex) { _logger.Error(ex, "Error setting session Spotify playlist"); return false; }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        // Phase 3.A.2 — Regenerate flow helpers
+        // Returns sessionId + senderType + sentAt for a given messageId. Null if not found.
+        public (Guid SessionId, int SenderType, DateTime SentAt)? GetMessageInfo(Guid messageId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "SELECT session_id, sender_type, sent_at FROM messages WHERE message_id = @mid LIMIT 1";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@mid", messageId);
+                    using (var reader = command.ExecuteReader())
+                    {
+                        if (reader.Read())
+                        {
+                            return (
+                                SessionId: reader.GetGuid(0),
+                                SenderType: reader.GetInt32(1),
+                                SentAt: reader.GetDateTime(2)
+                            );
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, "Error fetching message info"); }
+            finally { DbConnectionHelper.SafeClose(connection); }
+            return null;
+        }
+
+        public string GetLastUserMessageBefore(Guid sessionId, DateTime beforeSentAt)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = @"SELECT content FROM messages
+                                 WHERE session_id = @sid AND sender_type = 1 AND sent_at < @before
+                                 ORDER BY sent_at DESC LIMIT 1";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    command.Parameters.AddWithValue("@before", beforeSentAt);
+                    var result = command.ExecuteScalar();
+                    return result == null || result == DBNull.Value ? null : (string)result;
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, "Error fetching last user message"); return null; }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        // Deletes a single message (and its linked draft playlist via ON DELETE CASCADE on trigger_message_id).
+        // Returns true if exactly one row was removed.
+        public bool DeleteMessage(Guid messageId, Guid sessionId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "DELETE FROM messages WHERE message_id = @mid AND session_id = @sid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@mid", messageId);
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, $"Error deleting message {messageId}"); return false; }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        // Belt-and-suspenders: if the schema doesn't cascade message → playlists,
+        // explicitly purge any drafts pointing to the deleted AI message.
+        public int DeleteDraftsForMessage(Guid messageId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                string query = "DELETE FROM playlists WHERE trigger_message_id = @mid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@mid", messageId);
+                    return command.ExecuteNonQuery();
+                }
+            }
+            catch (Exception ex) { _logger.Error(ex, $"Error deleting drafts for message {messageId}"); return 0; }
+            finally { DbConnectionHelper.SafeClose(connection); }
+        }
+
+        public bool DeleteSession(Guid sessionId, Guid userId)
+        {
+            NpgsqlConnection connection = null;
+            try
+            {
+                connection = DbConnectionHelper.OpenConnection();
+                // ON DELETE CASCADE on chat_sessions -> messages, playlists -> playlist_songs
+                // (defined in 001_initial_schema.sql) wipes the entire session subtree atomically.
+                // The user_id predicate is the IDOR guard: a row only deletes when the
+                // session truly belongs to the caller; otherwise 0 rows affected -> returns false.
+                string query = "DELETE FROM chat_sessions WHERE session_id = @sid AND user_id = @uid";
+                using (var command = new NpgsqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@sid", sessionId);
+                    command.Parameters.AddWithValue("@uid", userId);
+                    return command.ExecuteNonQuery() > 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, $"Error deleting session {sessionId} for user {userId}");
+                return false;
+            }
             finally { DbConnectionHelper.SafeClose(connection); }
         }
 

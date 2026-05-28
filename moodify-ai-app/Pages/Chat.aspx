@@ -10,7 +10,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Moodify AI - Chat</title>
     <link rel="stylesheet" href="/styles/chat-style.css" />
-    <link rel="stylesheet" href="/styles/playlist-panel.css" />
+    <link rel="stylesheet" href="/styles/playlist-panel.css?v=20260541" />
 </head>
 <body>
     <form id="form1" runat="server">
@@ -21,7 +21,9 @@
         </div>
     </form>
 
-    <script src="/Scripts/chat.js"></script>
-    <script src="/Scripts/playlist-panel.js"></script>
+    <script src="/Scripts/moodify-ui.js?v=20260541"></script>
+    <script src="/Scripts/chat.js?v=20260544"></script>
+    <script src="/Scripts/playlist-panel.js?v=20260545"></script>
+    <script src="/Scripts/social-card.js?v=20260544"></script>
 </body>
 </html>

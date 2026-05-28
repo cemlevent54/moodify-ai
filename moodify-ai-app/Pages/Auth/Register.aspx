@@ -11,6 +11,7 @@
                         <p class="text-muted">Moodify AI'ya katılın ve ruh halinizi keşfedin.</p>
                     </div>
                     
+                    <div id="registerForm">
                     <div class="row">
                         <!-- Sol Kolon: Kullanıcı Adı ve Ad Soyad -->
                         <div class="col-md-6">
@@ -48,10 +49,11 @@
                     </div>
                     
                     <div class="d-grid mb-4">
-                        <button type="button" id="btnRegister" class="btn-primary-spotify w-100 d-flex justify-content-center align-items-center" onclick="register()">
+                        <button type="button" id="btnRegister" class="btn-primary-spotify w-100 d-flex justify-content-center align-items-center">
                             <span id="btnRegisterText">Kayıt Ol</span>
                             <span id="btnRegisterSpinner" class="spinner-border spinner-border-sm ms-2 d-none" role="status" aria-hidden="true"></span>
                         </button>
+                    </div>
                     </div>
 
                     <div class="text-center">
@@ -81,6 +83,16 @@
     </div>
 
     <script>
+        document.addEventListener("DOMContentLoaded", function() {
+            document.getElementById("btnRegister").addEventListener("click", register);
+            document.getElementById("registerForm").addEventListener("keydown", function(e) {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    register();
+                }
+            });
+        });
+
         function togglePasswordVisibility(inputId, iconId) {
             const input = document.getElementById(inputId);
             const icon = document.getElementById(iconId);
