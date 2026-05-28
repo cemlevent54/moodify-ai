@@ -133,13 +133,23 @@ moodify-ai/
 
 ### 🖼️ Örnek Ekran Görüntüleri
 
-Buraya projenin arayuzune ait ekran goruntulerini ekleyebilirsiniz.
+Moodify AI platformunun kullanıcı arayüzü akışına ait güncel ekran görüntüleri aşağıda listelenmiştir:
 
-| 💬 AI Chat & Muzik Onerisi Arayuzu | ⚙️ Kullanici Profili & Spotify Izinleri |
-|:---:|:---:|
-| ![Chat Interface](docs/screenshots/chat_mockup.png) | ![Settings Page](docs/screenshots/settings_mockup.png) |
+| 🏠 Anasayfa ve Karşılama Ekranı | 🔑 Üye Giriş Arayüzü |
+| :---: | :---: |
+| ![Anasayfa](./docs/images/001_anasayfa.png) | ![Giriş Yap](./docs/images/002_girisyap.png) |
 
-*(Not: Ekran goruntulerini `docs/screenshots/` altina ekleyerek yukaridaki yollari guncelleyebilirsiniz.)*
+| 💬 Sohbet Başlangıcı | 🔄 Diyalog ve Bağlam Takibi |
+| :---: | :---: |
+| ![Sohbet Başlangıcı](./docs/images/003_start.png) | ![Diyalog Akışı](./docs/images/004_continue.png) |
+
+| 🤖 AI Yanıtı ve Müzik Önerileri | 🎵 Spotify Bağlantısı ve Yetkilendirme |
+| :---: | :---: |
+| ![AI Müzik Önerisi](./docs/images/005_getresponse.png) | ![Spotify Yetkilendirme](./docs/images/006_addspotify.png) |
+
+| 🎶 Çalma Listesi Görünümü ve Medya Oynatıcı | ⚙️ Kullanıcı Ayarları ve İzin Yönetimi |
+| :---: | :---: |
+| ![Çalma Listesi ve Oynatıcı](./docs/images/007_viewinapp.png) | ![Ayarlar Sayfası](./docs/images/009_settings.png) |
 
 ---
 
