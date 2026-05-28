@@ -221,9 +221,51 @@ Browser                                  Backend
 
 ---
 
-## 5. Açık Kararlar / TODO
+## 5. v2.1 — Plan-Dışı Eklemeler (commit'ler `58df2fa`, `aebdb9c`, `4657945`)
+
+Roadmap kapatıldıktan sonra **in-app player kontrolü, playlist track yönetimi ve form ergonomi** için ek bileşenler eklendi. Bu bölüm o eklemelerin haritasıdır.
+
+### 5.1 Yeni Bileşenler
+
+| Bileşen | Konum | Görev |
+|---------|-------|-------|
+| `SpotifyPlaylistIdHelper` | `Infrastructure/` | Playlist kimliğini URI (`spotify:playlist:…`), URL (`open.spotify.com/playlist/…`) veya raw ID formatlarından normalize eder; query/path suffix'i ayıklar. |
+| `PlayerPlayRequest` DTO | `DTOs/Spotify/` | `/api/spotify/player/play` body şeması — 3 kullanım modu (context, single track, uris[]) destekler. |
+| `RemovePlaylistTracksRequest` DTO | `DTOs/Spotify/` | `/api/spotify/playlist-tracks/remove` body şeması — IDOR guard için `sessionId` zorunlu. |
+| `Scripts/moodify-ui.js` | Frontend | Paylaşılan `MoodifyUI.showConfirmModal({title, message, confirmLabel, cancelLabel, danger})` helper'ı. `chat.js` ve `playlist-panel.js` artık tek modal implementasyonu kullanıyor (DRY). Esc/Enter + backdrop click destekli, focus initial confirm butonunda. |
+
+### 5.2 Yeni Endpoint'ler
+
+| Method + Path | Amaç | Rate limit |
+|---------------|------|------------|
+| `GET /api/spotify/playlist-tracks?playlistId=…` | Kaydedilmiş playlist'in track listesini Spotify'dan çek (sidebar/embed render için) | 30/60sn |
+| `POST /api/spotify/playlist-tracks/remove` | Playlist'ten 1+ track sil; session ownership guard'lı | 20/60sn |
+| `POST /api/spotify/player/play` | Web Playback SDK device'ında Spotify play başlat | 30/60sn |
+
+Tam request/response şeması: [docs/api.md § 2](api.md#2-v20-ile-eklenen--güncellenen-endpointler).
+
+### 5.3 Genişletilmiş Spotify Scope Listesi (`.env`)
+
+`SPOTIFY_PLAYBACK_SCOPES`'a şu scope'lar eklendi:
+
+- `playlist-read-private` — kaydedilmiş playlist'in detaylarını okumak (`/v1/playlists/{id}/tracks`)
+- `playlist-read-collaborative` — kolaboratif playlist'ler için
+- `user-library-modify`, `user-library-read` — gelecek beğeni / kaydet özellikleri için
+
+**Migration etkisi:** Mevcut kullanıcıların refresh token'ı eski scope listesiyle alınmış olduğundan **Settings → Spotify bağlantısını kes → tekrar bağlan** adımı zorunlu (`docs/release-notes-v2.md § Yükseltme Öncesi`).
+
+### 5.4 Form Ergonomi (`4657945`)
+
+- `Login.aspx` ve `Register.aspx` — `<form>` nested submit önleme + input'larda `Enter` tuşu native submit'i tetikliyor.
+- `Site.Master` — script reference güncellemeleri (lazy script'lere yer açıldı).
+
+---
+
+## 6. Açık Kararlar / TODO
 
 - **Production hedefi (GDI+ vs SkiaSharp):** `overnight-prompt.md` Windows IIS varsaydığı için GDI+ ile ilerlendi. Linux/Docker'a geçilirse `SpotifyService.GenerateAbstractCoverImage` SkiaSharp'a port edilmeli.
 - **Telemetri:** Mood badge tıklamaları, social card paylaşımı, regenerate sıklığı gibi davranışsal metrikler şu an toplanmıyor — basit bir `Counter` tablosu eklemek için ileri faz işi.
 - **CSP gerçek-dünya doğrulaması:** `unsafe-inline` ve `unsafe-eval` Spotify SDK gerektirdiği için kaldı; üretimde browser console "blocked" raporlarına bakıp daraltılabilir.
 - **Migration 006:** Frontend canlıya gitmeden önce DB'de manuel uygulanmalı. Otomatize edilecekse `001..006` migration runner script'i eklenmeli.
+- 🐛 **`POST /api/spotify/playlist-tracks/remove` izin sorunu** (commit `aebdb9c` notu): _"fix delete permission for spotify playlist api"_. Bazı kullanıcılarda `DELETE /v1/playlists/{id}/tracks` 403 dönüyor; muhtemelen playlist `public:true` oluşturulup `playlist-modify-public` scope'unun aktif olmaması. Çözüm: ya playlist'i `public:false` oluştur, ya da kullanıcıyı re-authorize'a yönlendir.
+- 🐛 **`POST /api/spotify/player/play` 400 hataları** (NLog 28 May): Tipik sebepler — SDK `ready` event'inden önce play çağrısı, başka cihazda aktif context, `context_uri` formatı. Olası çözüm: play'den önce `PUT /v1/me/player` (Transfer Playback) çağrısı garanti et.

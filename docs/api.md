@@ -184,6 +184,132 @@ Yeni alanlar: `spotifyDisplayName`, `spotifyAvatarUrl`. Spotify bağlı değilse
 
 ---
 
+### 🆕 `GET /api/spotify/playlist-tracks`
+
+**Aşama:** v2.1 plan-dışı — In-app player + track yönetimi
+
+**Auth:** Bearer/Cookie (zorunlu) + Spotify bağlantısı (`isConnected==true`)
+**Rate limit:** 30/60 sn / kullanıcı (`spotify_playlist_tracks_{userId}`)
+
+**Query:**
+
+| Param | Tip | Açıklama |
+|-------|-----|----------|
+| `playlistId` | string | Spotify playlist ID, URI (`spotify:playlist:…`) veya URL — `SpotifyPlaylistIdHelper.Normalize()` her formattan çıkarır |
+
+**Response (200):**
+
+```json
+{
+  "success": true,
+  "data": {
+    "tracks": [
+      {
+        "uri": "spotify:track:6rqhFgbbKwnb9MLmUQDhG6",
+        "name": "Heat Waves",
+        "artist": "Glass Animals",
+        "album": "Dreamland",
+        "durationMs": 238805,
+        "albumImageUrl": "https://i.scdn.co/image/…"
+      }
+    ]
+  }
+}
+```
+
+| Status | Açıklama |
+|--------|----------|
+| 400 | `playlistId` boş / parse edilemedi |
+| 401 | Token yok / geçersiz |
+| 403 | Spotify bağlı değil **veya** kullanıcının `playlist-read-private`/`playlist-read-collaborative` scope'u yok (re-authorize gerek) |
+| 429 | Rate limit aşıldı |
+| 502 | Spotify upstream hatası |
+
+> ⚠️ **Bilinen sorun (v2.1):** Mevcut kullanıcıların eski Spotify token'ı yeni `playlist-read-*` scope'larını içermediği için 403 dönebilir. Çözüm: Settings → Spotify bağlantısını kes → tekrar bağlan.
+
+---
+
+### 🆕 `POST /api/spotify/playlist-tracks/remove`
+
+**Aşama:** v2.1 plan-dışı — Kaydedilmiş playlist'ten track silme
+
+**Auth:** Bearer/Cookie (zorunlu) + Spotify bağlantısı + **session ownership**
+**Rate limit:** 20/60 sn / kullanıcı (`spotify_playlist_remove_{userId}`)
+
+**Request (`RemovePlaylistTracksRequest`):**
+
+```json
+{
+  "playlistId": "4O1AIqei9Vn3RX1XDKVt43",
+  "sessionId": "1c0a…",
+  "trackUris": ["spotify:track:6rqhFgbbKwnb9MLmUQDhG6"],
+  "trackName": "Heat Waves",
+  "trackArtist": "Glass Animals"
+}
+```
+
+- `trackUris` zorunlu (1+ URI).
+- `sessionId` zorunlu — playlist'in `chat_sessions` üzerinden mülkiyetini doğrular (IDOR guard).
+- `trackName + trackArtist` opsiyonel; UI'da "geri al" senaryosu için frontend'de tutulur.
+
+**Yanıt durumları:**
+
+| Status | Body | Açıklama |
+|--------|------|----------|
+| 200 | `{ success: true, data: { removedCount: 1 } }` | Spotify `DELETE /v1/playlists/{id}/tracks` başarılı |
+| 400 | — | Boş body / `trackUris` boş / `sessionId` boş |
+| 401 | — | Token yok |
+| 403 | — | Spotify bağlı değil **veya** `sessionId` başka kullanıcıya ait |
+| 404 | — | `playlistId` session'a bağlı değil |
+| 429 | `Retry-After: 60` | Rate limit |
+| 502 | — | Spotify upstream hatası |
+
+> 🐛 **Açık TODO:** Commit `aebdb9c` notu — _"fix delete permission for spotify playlist api"_. Mevcut implementasyonda `DELETE /v1/playlists/{id}/tracks` çağrısı için bazı kullanıcılarda 403 dönebiliyor; muhtemel sebep playlist'in **public** oluşturulup `playlist-modify-public` scope eksik kalması. Düzeltme açık.
+
+---
+
+### 🆕 `POST /api/spotify/player/play`
+
+**Aşama:** v2.1 plan-dışı — In-app player kontrolü
+
+**Auth:** Bearer/Cookie (zorunlu) + Spotify bağlantısı + **Premium hesap**
+**Rate limit:** 30/60 sn / kullanıcı (`spotify_player_play_{userId}`)
+
+**Request (`PlayerPlayRequest`):**
+
+```json
+{
+  "deviceId": "e6fb8002deb945…",
+  "contextUri": "spotify:playlist:4O1AIqei9Vn3RX1XDKVt43",
+  "trackUri": null,
+  "offsetIndex": 0,
+  "uris": null
+}
+```
+
+- `deviceId` zorunlu — Web Playback SDK'dan gelen aktif device id.
+- Üç kullanım modu:
+  1. **Playlist context** → `contextUri` + opsiyonel `offsetIndex`
+  2. **Tek track** → `trackUri`
+  3. **Track listesi** → `uris` (max 100)
+- Spotify endpoint'i: `PUT /v1/me/player/play?device_id={deviceId}`.
+
+**Yanıt durumları:**
+
+| Status | Açıklama |
+|--------|----------|
+| 200 | Spotify'a transfer + play komutu başarılı |
+| 400 | Body geçersiz / üç play modu da boş / `deviceId` boş / Spotify 400 (tipik: context_uri formatı yanlış, device aktif değil, track URI hatalı) |
+| 401 | Token yok |
+| 403 | Spotify bağlı değil **veya** **Free hesap** (`PREMIUM_REQUIRED`) — frontend fallback iframe'e düşer |
+| 404 | Device bulunamadı / aktif değil |
+| 429 | Rate limit |
+| 502 | Spotify upstream hatası |
+
+> 🐛 **Bilinen sorun (NLog `WARN` izleri 28 May):** Bazı session'larda `StartPlaybackAsync: status=400` görülüyor. Tipik sebepler: SDK device henüz `ready` event'i atmadan play çağrılması, ya da kullanıcının başka bir Spotify uygulamasında zaten aktif bir context'i olması. Frontend SDK `ready` event'ini bekleyip 800ms throttle uyguluyor; hâlâ tekrarlıyorsa device transfer için `PUT /v1/me/player` (Transfer Playback) öncesinde çağrılmalı.
+
+---
+
 ## 3. SSE Done Frame Şeması (Güncellendi — Aşama 1 & 3)
 
 `POST /api/chat/send` ve `POST /api/chat/regenerate` aynı done frame'i döner:

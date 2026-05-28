@@ -176,11 +176,55 @@ Sürüm tagi atılmadan önce çalıştırılacak migration'lar:
 
 ---
 
-## 🐛 Bilinen Sınırlamalar (planlanan)
+### v2.1 — Plan-Dışı Eklemeler (Roadmap Sonrası)
 
-- **GDI+ (System.Drawing) Linux'ta çalışmaz.** Aşama 2'de Linux production hedeflenirse `SkiaSharp`'a geçilecek.
+Roadmap kapatıldıktan sonra in-app player kontrolü, playlist yönetimi ve form ergonomi için ek özellikler eklendi.
+
+**Spotify Scope Genişletmesi** _(`58df2fa feat: fix spotify sync scopes`)_
+
+- `SPOTIFY_PLAYBACK_SCOPES` listesine eklendi: `playlist-read-private`, `playlist-read-collaborative`, `user-library-modify`, `user-library-read`.
+- `SpotifyCallbackHandler` + `SpotifyService` küçük scope tutarlılık düzeltmeleri.
+- ⚠️ **Etkisi:** Mevcut kullanıcıların eski token'ı yeni scope'ları içermez → **yeniden bağlanma zorunlu** (yukarıdaki "Kritik Kullanıcı Aksiyonları" bölümüne bkz.).
+
+**In-app Player & Track Yönetimi** _(`aebdb9c feat: update Spotify integration and enhance playlist management`, +1799 satır)_
+
+- 🆕 `Infrastructure/SpotifyPlaylistIdHelper.cs` — playlist ID'sini URI/URL/raw formatlardan normalize eder.
+- 🆕 `DTOs/Spotify/PlayerPlayRequest.cs` — `deviceId + contextUri + trackUri + offsetIndex + uris[]` (3 play modu).
+- 🆕 `DTOs/Spotify/RemovePlaylistTracksRequest.cs` — `playlistId + sessionId + trackUris[] + trackName + trackArtist` (IDOR guard'lı).
+- 🆕 `Scripts/moodify-ui.js` — paylaşılan `MoodifyUI.showConfirmModal(...)` helper (chat.js ve playlist-panel.js artık tek modal kullanıyor).
+- 🆕 Endpoint'ler:
+  - `GET /api/spotify/playlist-tracks?playlistId=…` (rate limit 30/60sn) — kaydedilmiş playlist'in track listesi.
+  - `POST /api/spotify/playlist-tracks/remove` (rate limit 20/60sn) — playlist'ten track sil.
+  - `POST /api/spotify/player/play` (rate limit 30/60sn) — Web Playback SDK device'ında play.
+- `SpotifyController` +321 satır, `SpotifyService` +356 satır, `ChatRepository` +122 satır, `playlist-panel.js` +602 satır.
+
+**Form Ergonomi** _(`4657945 fix: enhance login and registration forms, improve chat functionality`)_
+
+- `Login.aspx` + `Register.aspx` — nested form submission önleme + Enter handler (native submit).
+- `chat.js` +163 / `playlist-panel.js` +135 — action data ve share payload iyileştirmeleri.
+- `Site.Master` + `Chat.aspx` — script reference güncellemeleri.
+
+---
+
+## 🐛 Bilinen Sorunlar (v2.0 + v2.1 — PR öncesi çözülmesi önerilen)
+
+### Aktif Runtime Sorunları (NLog 28 May)
+
+| # | Sorun | Tekrar | Olası Sebep | Çözüm |
+|---|-------|--------|-------------|-------|
+| 1 | `GetPlaylistTracksAsync: 403 Forbidden` (playlistId=`4O1AIqei9Vn3RX1XDKVt43`) | Çok sayıda | Kullanıcının token'ı eski scope listesiyle alınmış; `playlist-read-private` yok | **Settings → Disconnect → Reconnect** (re-authorize) |
+| 2 | `StartPlaybackAsync: status=400` (3 farklı deviceId) | Çok sayıda | SDK `ready` event'inden önce play; başka cihazda aktif context; `context_uri` formatı | Play öncesi Transfer Playback (`PUT /v1/me/player`) garanti et |
+| 3 | TODO: `fix delete permission for spotify playlist api` (commit `aebdb9c`) | — | Playlist `public:true` oluşturulmuş ama `playlist-modify-public` scope eksik olabilir | Playlist'i `public:false` oluşturup `playlist-modify-private` scope'una bağla, ya da hibrit kontrol ekle |
+
+### Genel Sınırlamalar (planlanan, v2.0 ile beraber kalıyor)
+
+- **GDI+ (System.Drawing) Linux'ta çalışmaz.** Linux production hedeflenirse `SkiaSharp`'a geçilecek.
 - **Web Playback SDK sadece Spotify Premium** hesaplarında çalışır; Free kullanıcılar için iframe embed player fallback'i kullanılır.
 - Tarayıcı `backdrop-filter` desteklemiyorsa (örn. eski Firefox), glassmorphism efektleri yarı saydam fallback'e düşer.
+
+### IIS Express HTTPS Notu
+
+Geliştirme ortamında `https://127.0.0.1:44365` üzerinden çalıştırmak için **`netsh` ile SSL cert bind** gerekiyor (default localhost cert IP için kurulu değil). Adımlar: [docs/install.md § IIS Express HTTPS Yapılandırması](install.md). Mevcut `.env` HTTP redirect URI ile çalışıyor; HTTPS'e geçmek isteyenler için talimat var.
 
 ---
 

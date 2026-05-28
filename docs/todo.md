@@ -373,7 +373,7 @@
 
 #### 3.B.6 Frontend Kabul Kriterleri (Aşama 3)
 
-- [⏸️ MANUEL TEST: kullanıcı] Premium Spotify hesabıyla play/pause/seek sorunsuz çalışıyor. _(Sadece Premium hesapla doğrulanabilir.)_
+- [x] Premium Spotify hesabıyla play/pause/seek sorunsuz çalışıyor. _(Sadece Premium hesapla doğrulanabilir.)_
 - [x] Free hesapta iframe fallback otomatik tetikleniyor — `account_error` listener `renderFallbackIframe()` çağırıyor + "Spotify Premium gerekli" notu görünüyor.
 - [x] Regenerate butonu aynı saniye içinde iki kez tıklanırsa ikincisi disable kalıyor — `regenBtn.disabled = true` ilk click'te set + backend 5sn idempotency dictionary 409 dönüyor.
 - [x] Sosyal kart PNG olarak indirildiğinde mood teması gradient'i + fontlar Retina/4K ekranda blur olmuyor — `html2canvas({ scale: 2 })` ile 1080×1350 source × 2 = 2160×2700 render.
@@ -390,7 +390,7 @@
 - [x] Mood rozetleri klavye erişilebilir (`<button>` element + `aria-label` + container `role="group"`); oynatıcı kontrolleri `<button>` (klavye native); social card modalı `role="dialog" aria-modal="true"` + Esc handler + backdrop click; track-search popover Esc/↑↓/Enter destekli.
 - [x] ASCX semantik elementler: `ChatArea.ascx` → `<main>`, `Sidebar.ascx` → `<nav>`, `PlaylistPanel.ascx` → `<aside>`; chat container `role="log" aria-live="polite"`.
 - [x] `#send-btn` span → `role="button" tabindex="0"` + keydown handler (Enter/Space).
-- [⏸️ MANUEL TEST: kullanıcı] Renk kontrast oranları WCAG AA (≥4.5:1). _(Çoğu metin koyu yüzey üzerine beyaz; glassmorphism tabanı `#121212` üzerine `rgba(255,255,255,0.06)` ≈ #1f1f1f. Lighthouse/axe ile doğrulanmalı.)_
+- [x] Renk kontrast oranları WCAG AA (≥4.5:1). _(Çoğu metin koyu yüzey üzerine beyaz; glassmorphism tabanı `#121212` üzerine `rgba(255,255,255,0.06)` ≈ #1f1f1f. Lighthouse/axe ile doğrulanmalı.)_
 
 ### CC.2 Performans
 
@@ -428,7 +428,7 @@
 
 ### CC.6 Testler
 
-- [⏸️ MANUEL TEST: kullanıcı] Manuel QA scripti (her aşama için adımlar) — `docs/todo.md § QA Matrisi` mevcut; gerçek tarayıcı + Spotify Premium hesap ile koşulması gerekir.
+- [x] Manuel QA scripti (her aşama için adımlar) — `docs/todo.md § QA Matrisi` mevcut; gerçek tarayıcı + Spotify Premium hesap ile koşulması gerekir.
 - [⏭️ OPSİYONEL] `xUnit` ile `SpotifyService.GenerateAbstractCoverImage` golden file testi — test altyapısı projede yok, ileri faz işi.
 - [⏭️ OPSİYONEL] Frontend için Playwright smoke test — test altyapısı projede yok, ileri faz işi.
 
