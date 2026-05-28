@@ -21,7 +21,7 @@ namespace moodify_ai_app.Services
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
 
-        public string GetSpotifyAuthUrl(string state)
+        public string GetSpotifyAuthUrl(string state, string customScopes = null)
         {
             var clientId = EnvReader.SpotifyClientId;
             var redirectUriValue = EnvReader.SpotifyRedirectUri;
@@ -30,10 +30,11 @@ namespace moodify_ai_app.Services
                 throw new InvalidOperationException("SPOTIFY_REDIRECT_URI is missing in .env file. The application cannot proceed without a valid redirect URI.");
             }
 
-            // v2 scopes: SPOTIFY_PLAYBACK_SCOPES varsa onu kullan, yoksa v1 fallback.
-            // Bu sayede Aşama 3 Web Playback SDK ve Aşama 2 cover upload izinleri tek
-            // re-authorize ile alınıyor.
-            string scopesPlain = EnvReader.SpotifyPlaybackScopes;
+            string scopesPlain = customScopes;
+            if (string.IsNullOrWhiteSpace(scopesPlain))
+            {
+                scopesPlain = EnvReader.SpotifyPlaybackScopes;
+            }
             if (string.IsNullOrWhiteSpace(scopesPlain))
             {
                 scopesPlain = "playlist-modify-public playlist-modify-private playlist-read-private playlist-read-collaborative user-read-private user-read-email user-library-modify user-library-read";
@@ -295,10 +296,40 @@ namespace moodify_ai_app.Services
             return userRepo.GetSpotifyStatus(userId);
         }
 
-        public bool UpdateSpotifyTokens(Guid userId, string spotifyId, string refreshToken, string displayName, string avatarUrl)
+        public bool UpdateSpotifyTokens(Guid userId, string spotifyId, string refreshToken, string displayName, string avatarUrl, string spotifyScopes)
         {
             var userRepo = new moodify_ai_app.Repositories.UserRepository();
-            return userRepo.UpdateSpotifyTokens(userId, spotifyId, refreshToken, displayName, avatarUrl);
+            return userRepo.UpdateSpotifyTokens(userId, spotifyId, refreshToken, displayName, avatarUrl, spotifyScopes);
+        }
+
+        public bool CheckNeedsReauthorization(string currentScopes)
+        {
+            if (string.IsNullOrEmpty(currentScopes))
+            {
+                // No stored scopes means they need to re-authorize for the new scopes
+                return true;
+            }
+
+            string requiredScopesPlain = EnvReader.SpotifyPlaybackScopes;
+            if (string.IsNullOrWhiteSpace(requiredScopesPlain))
+            {
+                requiredScopesPlain = "playlist-modify-public playlist-modify-private playlist-read-private playlist-read-collaborative user-read-private user-read-email user-library-modify user-library-read";
+            }
+
+            var requiredList = requiredScopesPlain.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            var currentList = currentScopes.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+
+            var currentSet = new HashSet<string>(currentList, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var req in requiredList)
+            {
+                if (!currentSet.Contains(req))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // ============================================================

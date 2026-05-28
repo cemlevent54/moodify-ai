@@ -107,7 +107,8 @@ namespace moodify_ai_app.Controllers
                     spotifyProfile.Id,
                     tokens.RefreshToken,
                     spotifyProfile.DisplayName,
-                    avatarUrl);
+                    avatarUrl,
+                    tokens.Scope);
 
                 if (success)
                 {
