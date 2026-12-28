@@ -1,0 +1,16 @@
+{
+  "name": "moodify-ai-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "smoke": "playwright test",
+    "record": "node demo/record.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22",
+    "ffmpeg-static": "^5.2.0",
+    "typescript": "^5"
+  }
+}
