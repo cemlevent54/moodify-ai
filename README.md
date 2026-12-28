@@ -2,8 +2,49 @@
 
 Moodify AI, kullanicilarin ruh haline, dinleme tercihnerine ve anlik duygusal durumlarina gore kisisellestirilmis muzik onerileri sunan yapay zeka destekli bir web platformudur. Buyuk Dil Modelleri (LLM), dogal dil isleme (NLP) tabanli semantik analizler ve Spotify API entegrasyonunu birlestirerek dijital muzik platformlarindaki muzik bulma zorlugunu (bilgi asiri yuklemesi ve secim felci) gidermeyi hedefler.
 
+![Sohbetten Spotify listesine: öneri, eşleştirme ve kayıt](./docs/media/chat-to-playlist.gif)
+
+## Demo
+
+[![Demo videosunu izle](./docs/media/poster.png)](./docs/media/demo.mp4)
+
+Videoyu izlemek için görsele tıkla (61 sn, sessiz). Video ve GIF'ler demo modunda kaydedildi: AI yanıtları hazır metin, Spotify ise simülasyon.
+
+## Demo modu
+
+API anahtarı ve Spotify hesabı olmadan, internete çıkmadan çalışır. Gereken: Windows, Visual Studio (.NET Framework 4.8.1) ve Docker.
+
+1. Veritabanını başlat (tablolar ve örnek sohbetler kendiliğinden yüklenir):
+
+   ```bash
+   docker compose -f demo/docker-compose.yml up -d --wait
+   ```
+
+2. `demo/.env.demo` dosyasını `moodify-ai-app/.env` olarak kopyala. Kendi `.env` dosyan varsa önce yedekle.
+3. `moodify-ai-app/moodify-ai-app.slnx` dosyasını Visual Studio ile aç ve çalıştır.
+4. `http://localhost:53372/login` adresinde `demo@example.com` / `demo12345` ile giriş yap.
+
+Örnek verileri ilk haline döndürmek için:
+
+```bash
+docker compose -f demo/docker-compose.yml exec db psql -U moodify -d moodify_demo -f /demo/seed.sql
+```
+
+Demo modunda sohbet balonu ile playlist kartı alt alta durur, gerçek modda yan yanadır. Demo yalnızca `DEMO_MODE=true` iken açılır. Gerçek anahtarlarla kurulum için [Kurulum Talimatları](#kurulum-talimatları) bölümüne bak.
+
+## Nasıl çalışıyor
+
+- Mesajın, sohbetteki önceki mesajlarla birlikte dil modeline gider; yanıt kelime kelime ekrana akar.
+- Model yanıtın sonuna bir JSON bloğu ekler: ne yapılacağı, liste adı, şarkılar ve ruh hali. Uygulama bunu karta çevirir.
+- Kartı açınca her şarkı Spotify'da aranır; bulunamayanlar işaretlenir ve listeye girmez.
+- "Kaydet" ya da "ekle" dersen liste kendiliğinden kaydedilir; aynı sohbetteki yeni şarkılar aynı listeye eklenir.
+- Kapak görselini sunucu çizer; kendiliğinden kaydedilen listelerde rengi ruh haline göre değişir.
+
 ## İçindekiler
 
+- [Demo](#demo)
+- [Demo modu](#demo-modu)
+- [Nasıl çalışıyor](#nasıl-çalışıyor)
 - [📖 Proje Hakkında ve Giriş](#proje-hakkında-ve-giriş)
 - [✨ Özellikler](#özellikler)
 - [🔧 Kullanılan Teknolojiler](#kullanılan-teknolojiler)
