@@ -4,13 +4,14 @@
 <%@ Register Src="~/Components/PlaylistPanel.ascx" TagPrefix="uc" TagName="PlaylistPanel" %>
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"<%= moodify_ai_app.Infrastructure.DemoMode.HtmlAttribute %>>
 <head runat="server">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Moodify AI - Chat</title>
+    <asp:PlaceHolder runat="server"><%= moodify_ai_app.Infrastructure.DemoMode.HeadHtml %></asp:PlaceHolder>
     <link rel="stylesheet" href="/styles/chat-style.css" />
-    <link rel="stylesheet" href="/styles/playlist-panel.css?v=20260541" />
+    <link rel="stylesheet" href="/styles/playlist-panel.css?v=20261228" />
 </head>
 <body>
     <form id="form1" runat="server">
@@ -22,8 +23,8 @@
     </form>
 
     <script src="/Scripts/moodify-ui.js?v=20260541"></script>
-    <script src="/Scripts/chat.js?v=20260544"></script>
+    <script src="/Scripts/chat.js?v=20261228"></script>
     <script src="/Scripts/playlist-panel.js?v=20260545"></script>
-    <script src="/Scripts/social-card.js?v=20260544"></script>
+    <script src="/Scripts/social-card.js?v=20261228"></script>
 </body>
 </html>

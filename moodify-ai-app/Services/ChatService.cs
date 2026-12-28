@@ -60,7 +60,7 @@ namespace moodify_ai_app.Services
                 string intent = parsed.ActionData.intent?.ToString().ToLower();
                 if (intent == "create_playlist" || intent == "music_recommendation" || intent == "recommend_songs")
                 {
-                    var songs = parsed.ActionData.songs?.ToObject<List<string>>();
+                    List<string> songs = parsed.ActionData.songs?.ToObject<List<string>>();
                     if (songs != null && songs.Count > 0)
                     {
                         string playlistName = parsed.ActionData.playlist_name ?? "Moodify Listesi";
@@ -191,7 +191,7 @@ namespace moodify_ai_app.Services
         {
             try
             {
-                var spotifyService = new SpotifyService();
+                var spotifyService = SpotifyService.Create();
                 var accessToken = await spotifyService.GetValidAccessTokenAsync(userId);
                 if (string.IsNullOrEmpty(accessToken)) return null;
 
@@ -289,7 +289,7 @@ namespace moodify_ai_app.Services
             if (!spotifyStatus.IsConnected)
                 throw new InvalidOperationException("Spotify hesabınız bağlı değil. Lütfen önce profil ayarlarından Spotify hesabınızı bağlayın.");
 
-            var spotifyService = new SpotifyService();
+            var spotifyService = SpotifyService.Create();
             var accessToken = await spotifyService.GetValidAccessTokenAsync(userId);
             if (string.IsNullOrEmpty(accessToken))
                 throw new InvalidOperationException("Spotify erişim anahtarı yenilenemedi. Lütfen Spotify bağlantınızı tazeleyin.");
@@ -378,7 +378,7 @@ namespace moodify_ai_app.Services
                 throw new InvalidOperationException("Spotify hesabınız bağlı değil. Lütfen önce profil ayarlarından Spotify hesabınızı bağlayın.");
             }
 
-            var spotifyService = new SpotifyService();
+            var spotifyService = SpotifyService.Create();
             var accessToken = await spotifyService.GetValidAccessTokenAsync(userId);
             if (string.IsNullOrEmpty(accessToken))
             {

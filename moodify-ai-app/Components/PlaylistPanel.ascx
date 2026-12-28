@@ -3,7 +3,7 @@
 <aside class="playlist-panel" id="playlist-panel" aria-label="Playlist paneli">
     <div class="playlist-panel-header">
         <div class="playlist-panel-title">
-            <span class="material-symbols-rounded" aria-hidden="true">queue_music</span>
+            <img class="spotify-icon" src="/Content/images/spotify-icon-green.png" alt="Spotify" />
             <span>Playlistler</span>
         </div>
         <button type="button" class="panel-close-btn" id="panel-close-btn" title="Paneli Kapat" aria-label="Playlist panelini kapat">

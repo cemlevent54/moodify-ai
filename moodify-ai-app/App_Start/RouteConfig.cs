@@ -82,6 +82,8 @@ namespace moodify_ai_app
             // POST — IIS/ASP.NET routing often blocks DELETE on .ashx; same body as Spotify DELETE API proxy
             routes.Add(new Route("api/spotify/playlist-tracks/remove", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             routes.Add(new Route("api/spotify/player/play", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
+            if (Infrastructure.DemoMode.IsEnabled)
+                routes.Add(new Route("api/spotify/demo-cover", new HttpHandlerRoute("~/Controllers/SpotifyController.ashx")));
             routes.Add(new Route("callback", new HttpHandlerRoute("~/Controllers/SpotifyCallbackHandler.ashx")));
         }
     }

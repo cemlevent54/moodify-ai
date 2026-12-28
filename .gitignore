@@ -5,6 +5,7 @@ packages/
 *.user
 .env
 **/App_Data/logs/
+**/App_Data/demo-spotify.json
 example-ui/
 .vscode/
 .cursor/

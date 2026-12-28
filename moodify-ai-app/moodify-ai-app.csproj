@@ -262,6 +262,15 @@
     <Content Include="styles\playlist-panel.css" />
     <Content Include="Scripts\moodify-ui.js" />
     <Content Include="Scripts\chat.js" />
+    <Content Include="Scripts\demo-mode.js" />
+    <Content Include="Content\demo\demo.css" />
+    <Content Include="Content\demo\figtree-latin.woff2" />
+    <Content Include="Content\demo\figtree-latin-ext.woff2" />
+    <Content Include="Content\demo\figtree-LICENSE.txt" />
+    <Content Include="Content\demo\material-symbols-rounded.woff2" />
+    <Content Include="Content\demo\material-symbols-LICENSE.txt" />
+    <Content Include="Content\images\spotify-icon-green.png" />
+    <Content Include="Content\images\spotify-icon-black.png" />
     <Content Include="Scripts\playlist-panel.js" />
     <Content Include="Scripts\social-card.js" />
     <Content Include="Scripts\settings.js" />
@@ -276,6 +285,10 @@
     <Compile Include="Infrastructure\DbConnectionHelper.cs" />
     <Compile Include="Infrastructure\EnvReader.cs" />
     <Compile Include="Infrastructure\AiConfig.cs" />
+    <Compile Include="Infrastructure\DemoMode.cs" />
+    <Compile Include="Demo\DemoText.cs" />
+    <Compile Include="Demo\DemoAiProvider.cs" />
+    <Compile Include="Demo\DemoSpotifyService.cs" />
     <Compile Include="Infrastructure\RateLimiter.cs" />
     <Compile Include="Infrastructure\RequestContext.cs" />
     <Compile Include="Infrastructure\SpotifyPlaylistIdHelper.cs" />

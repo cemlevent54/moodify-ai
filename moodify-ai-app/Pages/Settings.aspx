@@ -2,11 +2,12 @@
 <%@ Register Src="~/Components/Sidebar.ascx" TagPrefix="uc" TagName="Sidebar" %>
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"<%= moodify_ai_app.Infrastructure.DemoMode.HtmlAttribute %>>
 <head runat="server">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Moodify AI - Ayarlar</title>
+    <asp:PlaceHolder runat="server"><%= moodify_ai_app.Infrastructure.DemoMode.HeadHtml %></asp:PlaceHolder>
     <link rel="stylesheet" href="/styles/chat-style.css" />
     <link rel="stylesheet" href="/styles/settings.css" />
     <script src="/Scripts/settings.js" defer></script>

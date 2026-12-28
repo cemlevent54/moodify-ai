@@ -1175,12 +1175,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="action-card-container fade-in" style="text-align: center; width: 100%;">
                     <i class="fas fa-check-circle" style="color: #1DB954; font-size: 1.5rem; margin-bottom: 10px;"></i>
                     <p style="font-size: 0.8rem; margin-bottom: 10px; color: #b3b3b3;">Spotify'a Kaydedildi!</p>
-                    <iframe style="border-radius:12px"
+                    ${window.MoodifyDemo ? window.MoodifyDemo.coverHtml(playlistId) : `<iframe style="border-radius:12px"
                         src="https://open.spotify.com/embed/playlist/${playlistId}?utm_source=generator&theme=0"
                         width="100%" height="152" frameBorder="0" allowfullscreen=""
                         allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
                         loading="lazy">
-                    </iframe>
+                    </iframe>`}
                     <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
                         <a href="${actionData.spotifyUrl}" target="_blank" class="btn-action primary" style="width: 100%; text-decoration: none; text-align: center;">
                             <i class="fab fa-spotify"></i> Playlisti Görüntüle
@@ -1211,7 +1211,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ${songsPreviewHtml}
                 <div class="action-buttons-row">
                     <button class="btn-action primary spotify-prep-btn">
-                        <span class="material-symbols-rounded">library_add</span>
+                        <img class="spotify-icon" src="/Content/images/spotify-icon-black.png" alt="">
                         Spotify'a Kaydet
                     </button>
                     <button class="btn-action secondary continue-chat-btn">
@@ -1361,12 +1361,12 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <div style="text-align: center; padding: 10px;" class="fade-in">
                                     <i class="fas fa-check-circle" style="color: #1DB954; font-size: 1.5rem; margin-bottom: 10px;"></i>
                                     <p style="font-size: 0.9rem; margin-bottom: 10px;">Liste Başarıyla Oluşturuldu!</p>
-                                    <iframe style="border-radius:12px" 
+                                    ${window.MoodifyDemo ? window.MoodifyDemo.coverHtml(playlistId) : `<iframe style="border-radius:12px" 
                                         src="https://open.spotify.com/embed/playlist/${playlistId}?utm_source=generator&theme=0" 
                                         width="100%" height="152" frameBorder="0" allowfullscreen="" 
                                         allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" 
                                         loading="lazy">
-                                    </iframe>
+                                    </iframe>`}
                                     <div style="display: flex; flex-direction: column; gap: 8px;">
                                         <a href="${spotifyUrl}" target="_blank" class="btn-action primary" style="width: 100%; text-decoration: none; text-align: center;">
                                             <i class="fab fa-spotify"></i> Playlisti Görüntüle
