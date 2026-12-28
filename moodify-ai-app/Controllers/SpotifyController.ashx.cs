@@ -14,7 +14,7 @@ namespace moodify_ai_app.Controllers
     public class SpotifyController : HttpTaskAsyncHandler
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
-        private readonly SpotifyService _spotifyService = new SpotifyService();
+        private readonly SpotifyService _spotifyService = SpotifyService.Create();
 
         public override async Task ProcessRequestAsync(HttpContext context)
         {
@@ -70,6 +70,10 @@ namespace moodify_ai_app.Controllers
                 else if (path.EndsWith("/api/spotify/player/play"))
                 {
                     await HandlePlayerPlay(context, user);
+                }
+                else if (DemoMode.IsEnabled && path.EndsWith("/api/spotify/demo-cover"))
+                {
+                    HandleDemoCover(context);
                 }
                 else
                 {
@@ -154,7 +158,9 @@ namespace moodify_ai_app.Controllers
                 }
             }
 
-            string authUrl = _spotifyService.GetSpotifyAuthUrl(state, customScopes);
+            string authUrl = _spotifyService is Demo.DemoSpotifyService demo
+                ? demo.Connect(user.UserId)
+                : _spotifyService.GetSpotifyAuthUrl(state, customScopes);
 
             if (context.Request.QueryString["redirect"] == "true")
             {
@@ -166,6 +172,19 @@ namespace moodify_ai_app.Controllers
                 context.Response.ContentType = "application/json";
                 context.Response.Write(JsonConvert.SerializeObject(ApiResponse<object>.CreateSuccess(new { url = authUrl })));
             }
+        }
+
+        // GET /api/spotify/demo-cover?playlistId={id} — demo mode only
+        private static void HandleDemoCover(HttpContext context)
+        {
+            byte[] cover = Demo.DemoSpotifyService.GetCover(context.Request.QueryString["playlistId"]);
+            if (cover == null)
+            {
+                context.Response.StatusCode = 404;
+                return;
+            }
+            context.Response.ContentType = "image/jpeg";
+            context.Response.BinaryWrite(cover);
         }
 
         private void HandleStatus(HttpContext context, CurrentUser user)

@@ -279,6 +279,7 @@
     <Compile Include="Infrastructure\DemoMode.cs" />
     <Compile Include="Demo\DemoText.cs" />
     <Compile Include="Demo\DemoAiProvider.cs" />
+    <Compile Include="Demo\DemoSpotifyService.cs" />
     <Compile Include="Infrastructure\RateLimiter.cs" />
     <Compile Include="Infrastructure\RequestContext.cs" />
     <Compile Include="Infrastructure\SpotifyPlaylistIdHelper.cs" />

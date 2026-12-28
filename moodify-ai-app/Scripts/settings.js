@@ -49,7 +49,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (isConnected) {
                 // Populate profile
-                usernameLbl.textContent = displayName || username || "Bağlı Hesap";
+                const demoSuffix = document.documentElement.dataset.demoMode ? " (demo)" : "";
+                usernameLbl.textContent = (displayName || username || "Bağlı Hesap") + demoSuffix;
                 if (avatarUrl) {
                     avatarImg.src = avatarUrl;
                     avatarImg.style.display = "block";

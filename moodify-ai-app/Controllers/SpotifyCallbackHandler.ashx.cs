@@ -10,10 +10,16 @@ namespace moodify_ai_app.Controllers
     public class SpotifyCallbackHandler : HttpTaskAsyncHandler
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
-        private readonly SpotifyService _spotifyService = new SpotifyService();
+        private readonly SpotifyService _spotifyService = SpotifyService.Create();
 
         public override async Task ProcessRequestAsync(HttpContext context)
         {
+            if (DemoMode.IsEnabled)
+            {
+                context.Response.Redirect("/settings"); // OAuth never runs in demo mode
+                return;
+            }
+
             var code = context.Request.QueryString["code"];
             var state = context.Request.QueryString["state"];
             var error = context.Request.QueryString["error"];

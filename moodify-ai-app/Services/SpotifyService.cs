@@ -21,6 +21,9 @@ namespace moodify_ai_app.Services
     {
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
 
+        /// <summary>The real service, or the simulated one when DEMO_MODE=true.</summary>
+        public static SpotifyService Create() => DemoMode.IsEnabled ? new Demo.DemoSpotifyService() : new SpotifyService();
+
         public string GetSpotifyAuthUrl(string state, string customScopes = null)
         {
             var clientId = EnvReader.SpotifyClientId;
@@ -48,7 +51,7 @@ namespace moodify_ai_app.Services
             return $"https://accounts.spotify.com/authorize?response_type=code&client_id={clientId}&scope={scopes}&redirect_uri={redirectUri}&state={state}&show_dialog=true";
         }
 
-        public async Task<SpotifyTokenResponse> ExchangeCodeForTokensAsync(string code)
+        public virtual async Task<SpotifyTokenResponse> ExchangeCodeForTokensAsync(string code)
         {
             var clientId = EnvReader.SpotifyClientId;
             var clientSecret = EnvReader.SpotifyClientSecret;
@@ -85,7 +88,7 @@ namespace moodify_ai_app.Services
             }
         }
 
-        public async Task<SpotifyTokenResponse> RefreshAccessTokenAsync(string refreshToken)
+        public virtual async Task<SpotifyTokenResponse> RefreshAccessTokenAsync(string refreshToken)
         {
             var clientId = EnvReader.SpotifyClientId;
             var clientSecret = EnvReader.SpotifyClientSecret;
@@ -142,7 +145,7 @@ namespace moodify_ai_app.Services
             return (tokens.AccessToken, tokens.ExpiresIn);
         }
 
-        public async Task<SpotifyProfile> GetUserProfileAsync(string accessToken)
+        public virtual async Task<SpotifyProfile> GetUserProfileAsync(string accessToken)
         {
             using (var client = new HttpClient())
             {
@@ -160,7 +163,7 @@ namespace moodify_ai_app.Services
             }
         }
 
-        public async Task<string> SearchTrackAsync(string accessToken, string query)
+        public virtual async Task<string> SearchTrackAsync(string accessToken, string query)
         {
             using (var client = new HttpClient())
             {
@@ -181,7 +184,7 @@ namespace moodify_ai_app.Services
             }
         }
 
-        public async Task<string> CreateFullPlaylistAsync(string accessToken, string playlistName, List<string> uris)
+        public virtual async Task<string> CreateFullPlaylistAsync(string accessToken, string playlistName, List<string> uris)
         {
             using (var client = new HttpClient())
             {
@@ -241,7 +244,7 @@ namespace moodify_ai_app.Services
             }
         }
 
-        public async Task<bool> AddTracksToPlaylistAsync(string accessToken, string playlistId, List<string> uris)
+        public virtual async Task<bool> AddTracksToPlaylistAsync(string accessToken, string playlistId, List<string> uris)
         {
             if (uris == null || uris.Count == 0) return true;
             using (var client = new HttpClient())
@@ -335,7 +338,7 @@ namespace moodify_ai_app.Services
         // ============================================================
         // Phase 2.A.1 — Multi-result track search (used by /api/spotify/search)
         // ============================================================
-        public async Task<List<SpotifyTrack>> SearchTracksMultiAsync(string accessToken, string query, int limit = 5)
+        public virtual async Task<List<SpotifyTrack>> SearchTracksMultiAsync(string accessToken, string query, int limit = 5)
         {
             var empty = new List<SpotifyTrack>();
             if (string.IsNullOrWhiteSpace(query) || string.IsNullOrEmpty(accessToken))
@@ -443,7 +446,7 @@ namespace moodify_ai_app.Services
             public string ForbiddenHint { get; set; }
         }
 
-        public async Task<PlaylistTracksResult> GetPlaylistTracksAsync(string accessToken, string playlistId, int limit = 50)
+        public virtual async Task<PlaylistTracksResult> GetPlaylistTracksAsync(string accessToken, string playlistId, int limit = 50)
         {
             var result = new PlaylistTracksResult();
             if (string.IsNullOrWhiteSpace(playlistId) || string.IsNullOrEmpty(accessToken))
@@ -635,7 +638,7 @@ namespace moodify_ai_app.Services
         /// <summary>
         /// DELETE /v1/playlists/{playlist_id}/tracks — remove one or more tracks (max 100 per request).
         /// </summary>
-        public async Task<bool> RemoveTracksFromPlaylistAsync(string accessToken, string playlistId, IList<string> trackUris)
+        public virtual async Task<bool> RemoveTracksFromPlaylistAsync(string accessToken, string playlistId, IList<string> trackUris)
         {
             if (string.IsNullOrWhiteSpace(accessToken) || string.IsNullOrWhiteSpace(playlistId)
                 || trackUris == null || trackUris.Count == 0)
@@ -695,7 +698,7 @@ namespace moodify_ai_app.Services
         /// <summary>
         /// PUT /v1/me/player/play — start or transfer playback on a Web Playback SDK device.
         /// </summary>
-        public async Task<bool> StartPlaybackAsync(
+        public virtual async Task<bool> StartPlaybackAsync(
             string accessToken,
             string deviceId,
             string contextUri = null,
@@ -776,7 +779,7 @@ namespace moodify_ai_app.Services
         // ============================================================
         // Phase 2.A.1 — Upload custom playlist cover
         // ============================================================
-        public async Task<bool> UploadPlaylistCoverImageAsync(string accessToken, string playlistId, string base64Jpeg)
+        public virtual async Task<bool> UploadPlaylistCoverImageAsync(string accessToken, string playlistId, string base64Jpeg)
         {
             if (string.IsNullOrEmpty(accessToken) || string.IsNullOrEmpty(playlistId) || string.IsNullOrEmpty(base64Jpeg))
             {
