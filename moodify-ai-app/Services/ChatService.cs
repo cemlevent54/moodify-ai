@@ -60,7 +60,7 @@ namespace moodify_ai_app.Services
                 string intent = parsed.ActionData.intent?.ToString().ToLower();
                 if (intent == "create_playlist" || intent == "music_recommendation" || intent == "recommend_songs")
                 {
-                    var songs = parsed.ActionData.songs?.ToObject<List<string>>();
+                    List<string> songs = parsed.ActionData.songs?.ToObject<List<string>>();
                     if (songs != null && songs.Count > 0)
                     {
                         string playlistName = parsed.ActionData.playlist_name ?? "Moodify Listesi";
