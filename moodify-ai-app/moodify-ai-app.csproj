@@ -262,6 +262,13 @@
     <Content Include="styles\playlist-panel.css" />
     <Content Include="Scripts\moodify-ui.js" />
     <Content Include="Scripts\chat.js" />
+    <Content Include="Scripts\demo-mode.js" />
+    <Content Include="Content\demo\demo.css" />
+    <Content Include="Content\demo\figtree-latin.woff2" />
+    <Content Include="Content\demo\figtree-latin-ext.woff2" />
+    <Content Include="Content\demo\figtree-LICENSE.txt" />
+    <Content Include="Content\demo\material-symbols-rounded.woff2" />
+    <Content Include="Content\demo\material-symbols-LICENSE.txt" />
     <Content Include="Scripts\playlist-panel.js" />
     <Content Include="Scripts\social-card.js" />
     <Content Include="Scripts\settings.js" />

@@ -7,6 +7,8 @@
     let html2canvasPromise = null;
 
     function loadHtml2Canvas() {
+        // Demo mode makes no external requests, and this library comes from a CDN.
+        if (document.documentElement.dataset.demoMode) return Promise.reject(new Error("html2canvas is not loaded in demo mode"));
         if (window.html2canvas) return Promise.resolve(window.html2canvas);
         if (html2canvasPromise) return html2canvasPromise;
         html2canvasPromise = new Promise((resolve, reject) => {
