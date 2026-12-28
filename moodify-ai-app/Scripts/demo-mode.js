@@ -114,7 +114,7 @@
             bar.after(time);
         }
         // The panel shows its idle text until a song of this playlist is chosen.
-        const active = track && document.querySelector("#playlist-panel .web-player-tracklist-item.is-active");
+        const active = track && document.querySelector("#playlist-panel [data-track-name]").textContent === track.name;
         time.children[0].textContent = formatTime(active ? position : 0);
         time.children[1].textContent = formatTime(active ? track.durationMs : 0);
     }
