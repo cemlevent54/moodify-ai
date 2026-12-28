@@ -1211,7 +1211,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ${songsPreviewHtml}
                 <div class="action-buttons-row">
                     <button class="btn-action primary spotify-prep-btn">
-                        <span class="material-symbols-rounded">library_add</span>
+                        <img class="spotify-icon" src="/Content/images/spotify-icon-black.png" alt="">
                         Spotify'a Kaydet
                     </button>
                     <button class="btn-action secondary continue-chat-btn">

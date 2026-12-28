@@ -357,6 +357,17 @@ body {
     background: #333;
 }
 
+/* Official Spotify icon, unmodified: green on dark surfaces, black on the green button */
+.spotify-icon {
+    width: 21px;
+    height: 21px;
+    flex-shrink: 0;
+}
+
+.chat-container .chat.incoming .spotify-icon {
+    margin: 0;
+}
+
 /* Playlist Prep UI */
 .playlist-prep-container {
     background: #181818;

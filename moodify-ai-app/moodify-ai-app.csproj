@@ -269,6 +269,8 @@
     <Content Include="Content\demo\figtree-LICENSE.txt" />
     <Content Include="Content\demo\material-symbols-rounded.woff2" />
     <Content Include="Content\demo\material-symbols-LICENSE.txt" />
+    <Content Include="Content\images\spotify-icon-green.png" />
+    <Content Include="Content\images\spotify-icon-black.png" />
     <Content Include="Scripts\playlist-panel.js" />
     <Content Include="Scripts\social-card.js" />
     <Content Include="Scripts\settings.js" />
