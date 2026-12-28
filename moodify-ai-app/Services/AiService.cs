@@ -6,6 +6,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using NLog;
+using moodify_ai_app.Demo;
 using moodify_ai_app.Infrastructure;
 using System.Text.RegularExpressions;
 
@@ -20,6 +21,10 @@ namespace moodify_ai_app.Services
         {
             var provider = AiConfig.GetActiveProvider();
 
+            if (provider == "DEMO")
+            {
+                return DemoAiProvider.StreamReply(history, spotifyName, regenerateHint);
+            }
             if (provider == "GEMINI")
             {
                 return await GetGeminiStreamResponse(history, isSpotifyConnected, spotifyName, regenerateHint);
@@ -94,6 +99,10 @@ namespace moodify_ai_app.Services
             try
             {
                 var provider = AiConfig.GetActiveProvider();
+                if (provider == "DEMO")
+                {
+                    return DemoAiProvider.Reply(history, spotifyName);
+                }
                 if (provider == "GEMINI")
                 {
                     return await GetGeminiResponse(history, isSpotifyConnected, spotifyName);
@@ -245,7 +254,7 @@ MOOD THEME KURALI:
                 var json = JsonConvert.DeserializeObject<dynamic>(dataPart);
                 string provider = AiConfig.GetActiveProvider();
 
-                if (provider == "GEMINI")
+                if (provider == "GEMINI" || provider == "DEMO")
                 {
                     var candidates = json.candidates;
                     if (candidates != null)
@@ -345,6 +354,10 @@ MOOD THEME KURALI:
 
             var provider = AiConfig.GetActiveProvider();
 
+            if (provider == "DEMO")
+            {
+                return DemoAiProvider.Title(userMessage);
+            }
             if (provider == "GEMINI")
             {
                 var apiKey = EnvReader.GeminiApiKey;

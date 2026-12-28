@@ -19,6 +19,7 @@ namespace moodify_ai_app.Infrastructure
         // Aktif olanın ismini dönen yardımcı metod
         public static string GetActiveProvider()
         {
+            if (DemoMode.UseScriptedAi) return "DEMO";
             if (Gemini.Active == 1) return "GEMINI";
             if (OpenRouter.Active == 1) return "OPENROUTER";
             return "GEMINI"; // Varsayılan

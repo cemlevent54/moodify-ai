@@ -1,0 +1,182 @@
+{
+  "scenarios": [
+    {
+      "id": "focus",
+      "keywords": ["odak", "calis", "konsantrasyon", "sinav", "focus"],
+      "title": "Odaklanma Müzikleri",
+      "mood_theme": "focus",
+      "variants": [
+        {
+          "text": "{name}, yoğun bir çalışma için dikkatini dağıtmadan akıp giden, neredeyse tamamı sözsüz bir liste hazırladım. Sakin başlıyor, ortalarda ritim biraz yükseliyor ve seansın sonunda seni yavaşça yere indiriyor.",
+          "playlist_name": "Derin Odak",
+          "songs": [
+            { "song": "Tycho - Awake", "reason": "sıcak synth'ler, sakin ama canlı bir başlangıç" },
+            { "song": "Nils Frahm - Says", "reason": "yavaş yavaş büyür, dikkati üstünde tutar" },
+            { "song": "Boards of Canada - Dayvan Cowboy", "reason": "sözsüz ve akıcı, düşünmeye yer bırakır" },
+            { "song": "Ólafur Arnalds - Near Light", "reason": "piyano ve yaylılar, yumuşak bir ritim" },
+            { "song": "Jon Hopkins - Open Eye Signal", "reason": "uzun ve düzenli, yoğun kısım için" },
+            { "song": "Explosions in the Sky - Your Hand in Mine", "reason": "seansı huzurla kapatır" }
+          ]
+        },
+        {
+          "text": "Bu sefer piyanoya ve yaylılara daha yakın bir liste kurdum {name}; yine sözsüz, yine akıcı. Parçalar uzun ve birbirine benzer tempoda, yani araya girip dikkatini bölecek bir şey yok.",
+          "playlist_name": "Sessiz Masa",
+          "songs": [
+            { "song": "Ludovico Einaudi - Experience", "reason": "tek bir temanın etrafında yükselir" },
+            { "song": "Hania Rani - Glass", "reason": "hafif ve berrak bir piyano" },
+            { "song": "Max Richter - On the Nature of Daylight", "reason": "ağır tempolu yaylılar" },
+            { "song": "Kiasmos - Looped", "reason": "düzenli bir vuruş, dikkat dağıtmaz" },
+            { "song": "Floating Points - Silhouettes", "reason": "uzun ve katmanlı, derin çalışma için" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "energy",
+      "keywords": ["enerji", "kosu", "spor", "hareketli", "motivasyon", "tempolu"],
+      "title": "Yüksek Enerjili Liste",
+      "mood_theme": "energy",
+      "variants": [
+        {
+          "text": "Hadi başlayalım {name}, ilk şarkıdan son şarkıya kadar tempoyu hiç düşürmeyen bir liste hazırladım! Hepsi bilindik, hepsi yüksek sesle güzel ve hepsi seni yerinden kaldırmak için burada.",
+          "playlist_name": "Tam Gaz",
+          "songs": [
+            { "song": "Daft Punk - One More Time", "reason": "ilk saniyeden yerinde duramazsın" },
+            { "song": "The Killers - Mr. Brightside", "reason": "hız kesmeyen gitarlar" },
+            { "song": "Dua Lipa - Physical", "reason": "koşu temposunda bir bas" },
+            { "song": "Survivor - Eye of the Tiger", "reason": "son tekrarlar için klasik" },
+            { "song": "Calvin Harris - Feel So Close", "reason": "nakaratı bekletir, sonra patlar" }
+          ]
+        },
+        {
+          "text": "O zaman bambaşka bir enerji deneyelim {name}: bu liste biraz daha eski, biraz daha gürültülü. Önceki şarkıların hiçbiri yok; gitarlar, alkışlar ve büyük nakaratlar var.",
+          "playlist_name": "Yeniden Şarj",
+          "songs": [
+            { "song": "Queen - Don't Stop Me Now", "reason": "adı üstünde, durmak yok" },
+            { "song": "Florence + The Machine - Dog Days Are Over", "reason": "alkışlarla hızlanır" },
+            { "song": "The Prodigy - Breathe", "reason": "sert ve kararlı bir ritim" },
+            { "song": "Avicii - Levels", "reason": "herkesin bildiği o melodi" },
+            { "song": "Blur - Song 2", "reason": "iki dakikalık saf enerji" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "calm",
+      "keywords": ["yagmur", "sakin", "huzur", "melankolik", "dinlendirici", "akustik"],
+      "title": "Sakin Bir Liste",
+      "mood_theme": "calm",
+      "variants": [
+        {
+          "text": "Işığı biraz kıs {name}, yağmurlu bir pencere kenarına yakışan sessiz ve hafif hüzünlü bir liste geliyor. Çoğu tek bir ses ve tek bir enstrüman, acele eden hiçbir şey yok.",
+          "playlist_name": "Cam Kenarı",
+          "songs": [
+            { "song": "Norah Jones - Don't Know Why", "reason": "yumuşak piyano, sıcak bir ses" },
+            { "song": "Bon Iver - Holocene", "reason": "geniş ve dingin" },
+            { "song": "Nick Drake - Pink Moon", "reason": "tek gitar, tek ses" },
+            { "song": "Agnes Obel - Riverside", "reason": "su gibi akan bir piyano" },
+            { "song": "José González - Heartbeats", "reason": "fısıltı gibi bir akustik yorum" }
+          ]
+        },
+        {
+          "text": "Aynı sakinlikte ama bu kez bambaşka seslerle bir liste hazırladım {name}. Yine yavaş, yine yumuşak; akşamın geri kalanını doldurmadan ona eşlik edecek şarkılar.",
+          "playlist_name": "Yavaş Akşam",
+          "songs": [
+            { "song": "Sufjan Stevens - Mystery of Love", "reason": "ince telli, hafif bir melodi" },
+            { "song": "Iron & Wine - Naked as We Came", "reason": "iki dakikalık sessizlik" },
+            { "song": "Cigarettes After Sex - Apocalypse", "reason": "ağır çekim bir gece" },
+            { "song": "Novo Amor - Anchor", "reason": "yavaşça açılan bir ses" },
+            { "song": "Daughter - Youth", "reason": "kırılgan ama güçlü" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "night",
+      "keywords": ["gece", "yol", "surus", "araba", "elektronik"],
+      "title": "Gece Sürüşü",
+      "mood_theme": "calm",
+      "variants": [
+        {
+          "text": "Yol boş, şehrin ışıkları açık {name}, tam da direksiyon başına yakışan bir elektronik seçki hazırladım. Baslar yumuşak, melodiler uzun ve hiçbiri seni gereğinden hızlı sürdürmez.",
+          "playlist_name": "Boş Yol",
+          "songs": [
+            { "song": "Kavinsky - Nightcall", "reason": "gece sürüşünün kendisi" },
+            { "song": "M83 - Midnight City", "reason": "şehir ışıkları için" },
+            { "song": "Röyksopp - Eple", "reason": "hafif ve akıcı" },
+            { "song": "Chromatics - Tick of the Clock", "reason": "saat gibi işleyen bir bas" },
+            { "song": "Com Truise - Brokendate", "reason": "neon renkli synth'ler" }
+          ]
+        },
+        {
+          "text": "Bir de bu rotayı dene {name}: biraz daha yumuşak, biraz daha uzun ve şehirden biraz daha uzak. Önceki listeden hiçbir şarkı yok ama gece aynı gece.",
+          "playlist_name": "Son Çıkış",
+          "songs": [
+            { "song": "Bicep - Glue", "reason": "uzaktan gelen bir melodi" },
+            { "song": "Caribou - Can't Do Without You", "reason": "yavaşça yükselir" },
+            { "song": "Moderat - A New Error", "reason": "düz yol için düz bir ritim" },
+            { "song": "ODESZA - Say My Name", "reason": "camı biraz arala" },
+            { "song": "Tycho - A Walk", "reason": "eve varırken" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "turkish",
+      "keywords": ["turkce", "nostalji", "eski", "90'lar", "arabesk"],
+      "title": "Eski Türkçe Pop",
+      "mood_theme": "calm",
+      "variants": [
+        {
+          "text": "Kaseti başa sardım {name}, herkesin sözlerini ezbere bildiği şarkılardan küçük bir yolculuk hazırladım. Biraz dans, biraz nostalji ve sonunda hep birlikte söylenecek bir nakarat var.",
+          "playlist_name": "Kaset Çekmecesi",
+          "songs": [
+            { "song": "Barış Manço - Gülpembe", "reason": "ilk notasında tanınır" },
+            { "song": "Ajda Pekkan - Bambaşka Biri", "reason": "dans pistinin klasiği" },
+            { "song": "MFÖ - Ele Güne Karşı", "reason": "üç ses, tek nakarat" },
+            { "song": "Sezen Aksu - Hadi Bakalım", "reason": "neşesi hiç eskimedi" },
+            { "song": "Cem Karaca - Islak Islak", "reason": "geceyi ağır ağır kapatır" }
+          ]
+        },
+        {
+          "text": "Çekmecenin arkasından bunlar da çıktı {name}, bu sefer kasetin öteki yüzünü çeviriyoruz. Önceki şarkıların hiçbirini tekrar etmedim ama hepsi aynı yılların kokusunu taşıyor.",
+          "playlist_name": "B Yüzü",
+          "songs": [
+            { "song": "Kayahan - Yemin Ettim", "reason": "gitarla birlikte söylenir" },
+            { "song": "Levent Yüksel - Med Cezir", "reason": "90'ların en özenli düzenlemelerinden" },
+            { "song": "Erkin Koray - Sevince", "reason": "biraz psikedelik, çok sıcak" },
+            { "song": "Barış Manço - Dağlar Dağlar", "reason": "tek başına bir manzara" },
+            { "song": "Tarkan - Kuzu Kuzu", "reason": "listeyi gülümseterek bitirir" }
+          ]
+        }
+      ]
+    }
+  ],
+  "followUp": {
+    "keywords": ["ekle", "daha"],
+    "variants": [
+      {
+        "text": "Tamam {name}, listenin sözsüz ve akıcı havasını bozmadan tempoyu biraz yükselttim ve üç şarkı daha seçtim. Bunları aynı listenin sonuna koyuyorum, böylece çalışmanın son kısmı daha hareketli geçecek.",
+        "playlist_name": "Biraz Daha Hızlı",
+        "songs": [
+          { "song": "Bonobo - Cirrus", "reason": "yine sözsüz, çok daha hareketli" },
+          { "song": "The Chemical Brothers - Star Guitar", "reason": "kesintisiz bir akış" },
+          { "song": "Justice - Genesis", "reason": "enerjiyi tepeye taşır" }
+        ]
+      },
+      {
+        "text": "Bir de bu üçünü dene {name}; aynı listeye uyuyorlar ama enerjileri öncekilerden başka. Hepsi sözsüz ya da sözsüze yakın ve hepsi adım adım hızlanıyor.",
+        "playlist_name": "Biraz Daha Hızlı",
+        "songs": [
+          { "song": "Jamie xx - Gosh", "reason": "adım adım hızlanır" },
+          { "song": "Underworld - Rez", "reason": "dönen, bitmeyen bir melodi" },
+          { "song": "Daft Punk - Voyager", "reason": "yumuşak ama yerinde durmaz" }
+        ]
+      }
+    ]
+  },
+  "fallback": {
+    "title": "Yeni Sohbet",
+    "text": "Bunu biraz açar mısın {name}? Şu an nasıl hissediyorsun: sakin mi, enerjik mi, yoksa odaklanman mı gerekiyor?"
+  }
+}
