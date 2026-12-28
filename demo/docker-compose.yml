@@ -1,0 +1,26 @@
+# Local database for the demo mode. Every value here is a demo value.
+name: moodify-demo
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: moodify
+      POSTGRES_PASSWORD: demo-only-not-secret
+      POSTGRES_DB: moodify_demo
+      TZ: Europe/Istanbul
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./seed.sql:/demo/seed.sql:ro
+      - ../moodify-ai-app/Migrations:/demo/migrations:ro
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      # -h localhost: the server only listens on TCP after init.sql has finished.
+      test: ["CMD-SHELL", "pg_isready -h localhost -U moodify -d moodify_demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  data:
