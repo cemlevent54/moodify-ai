@@ -197,3 +197,7 @@ Moodify AI platformunun kullanıcı arayüzü akışına ait güncel ekran gör�
 ### Katkıda Bulunanlar
 
 - [Cem Levent](https://github.com/cemlevent54)
+
+### Lisans
+
+[MIT](./LICENSE). `moodify-ai-app/Content/demo/` altındaki fontlar kendi lisanslarıyla gelir; Spotify adı ve ikonu Spotify'a aittir, MIT kapsamında değildir.
